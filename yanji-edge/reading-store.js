@@ -9,12 +9,15 @@
     if (!point || !Number.isFinite(point.ratio) || point.ratio < 0 || point.ratio > 1 || typeof point.elementId !== "string" || point.elementId.length > 500 || typeof point.prefix !== "string" || point.prefix.length > 500) throw Error("阅读位置无效。");
     return { ratio: point.ratio, elementId: point.elementId, prefix: point.prefix };
   }
-  async function list(offset = 0, countOnly = false) {
+  async function list(offset = 0, countOnly = false, query = "") {
     const keys = (await local.getKeys()).filter(key => key.startsWith("later:"));
     if (countOnly) return { count: keys.length };
-    const rows = Object.values(await local.get(keys)).sort((a, b) => b.addedAt.localeCompare(a.addedAt) || a.url.localeCompare(b.url));
+    const terms = Y.searchTerms(query);
+    const rows = Object.values(await local.get(keys)).filter(row =>
+      !terms.length || Y.matchesTerms(Y.searchText(row.title+" "+row.url),terms)
+    ).sort((a,b)=>b.addedAt.localeCompare(a.addedAt) || a.url.localeCompare(b.url));
     offset = Math.max(0, Math.min(offset, Math.max(0,Math.floor((rows.length-1)/50)*50)));
-    return { count: rows.length, offset, items: rows.slice(offset, offset + 50), next: offset + 50 < rows.length ? offset + 50 : null };
+    return { count: rows.length, total:keys.length, offset, items: rows.slice(offset, offset + 50), next: offset + 50 < rows.length ? offset + 50 : null };
   }
   async function status(urls) {
     if (!Array.isArray(urls) || urls.length > 1000 || urls.some(url => typeof url !== "string")) throw Error("收藏链接无效。");
@@ -37,7 +40,7 @@
       if (point && (found.discarded || found.status !== "complete")) await session.set({ ["readingRestore:" + found.id]: point });
       await chrome.tabs.update(found.id, { active: true });
       await chrome.windows.update(found.windowId, { focused: true });
-      if (point && !found.discarded && found.status === "complete") await chrome.tabs.sendMessage(found.id, { type: "READ_RESTORE", point });
+      if (point && !found.discarded && found.status === "complete") await YanjiPDFDocument.sendTab(found.id, { type: "READ_RESTORE", point });
       return { tabId: found.id };
     }
     const created = await chrome.tabs.create({ url: point ? "about:blank" : url });

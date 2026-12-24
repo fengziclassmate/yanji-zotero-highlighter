@@ -1,0 +1,47 @@
+const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
+(async()=>{
+ const calls=[],page={id:'hf',url:'https://huggingface.co/papers/2611.07854',title:'Paper',doi:''};
+ let nativeInfo={root:'D:\\PaperLib',folders:['','0-arXiv'],folder:'0-arXiv',abbreviation:'arXiv'},store={};
+ const event={addListener:()=>{}},scope={URL,setTimeout,clearTimeout,console,Z:{connection:{serverID:'test'},connect:async()=>{},write:async(path,method,data)=>{calls.push(data);return data.action==='info'?structuredClone(nativeInfo):{existing:true,path:'D:\\PaperLib\\0-arXiv\\HFPapers\\Paper.pdf',autoImport:data.autoImport};}},getPage:async()=>page,chrome:{permissions:{contains:async()=>false,onAdded:event},storage:{session:{set:async()=>{},remove:async()=>{}},local:{get:async()=>store,set:async values=>Object.assign(store,values),remove:async()=>{}}},runtime:{getURL:p=>'extension://'+p}},mutate:async fn=>fn()};
+ for(const script of ['shared.js','pdf-document.js'])vm.runInNewContext(fs.readFileSync('yanji-edge/'+script,'utf8'),scope); vm.runInNewContext(fs.readFileSync('yanji-edge/journal-preferences.js','utf8'),scope);vm.runInNewContext(fs.readFileSync('yanji-edge/pdf-download.js','utf8'),scope);const api=scope.YanjiPDFDownload,document={sourceHost:'huggingface.co',journal:'arXiv',abbreviation:'arXiv',itemType:'preprint',articleKind:'research'},message={pageId:page.id,meta:page,document};
+ let info=await api.info(message);assert.equal(info.folder,'0-arXiv/HFPapers');assert.equal(info.newFolder,info.folder);assert.equal(info.abbreviation,'arXiv','Folder name must not change filename journal symbol');assert.equal(nativeInfo.folders.length,2,'Do not mutate the underlying Native folder response');
+ nativeInfo.folders.push('0-arXiv/HFPapers');info=await api.info(message);assert.equal(info.newFolder,undefined);assert.equal(info.folders.filter(x=>x==='0-arXiv/HFPapers').length,1);
+ await api.start({pageId:page.id,meta:page,localFile:true,folder:info.folder,filename:'T_20261105_arXiv_（）Paper.pdf',journal:'arXiv',abbreviation:'arXiv',autoImport:true,metadata:{journal:'arXiv',itemType:'preprint'}});const prepare=calls.find(c=>c.action==='prepare');assert.equal(prepare.journal,'','HF saves must not rewrite the ordinary arXiv folder mapping');assert.equal(prepare.metadata.journal,'arXiv');assert.equal(prepare.abbreviation,'arXiv');
+ page.url='https://arxiv.org/abs/2611.07854';info=await api.info({...message,document:{...document,sourceHost:'arxiv.org'}});assert.equal(info.folder,'0-arXiv','Ordinary arXiv remains in its original directory');
+ nativeInfo.folder=null;nativeInfo.abbreviation='';info=await api.info({...message,document:{...document,sourceHost:'arxiv.org'}});assert.equal(info.folder,'0-arXiv');assert.equal(info.abbreviation,'arXiv');
+ page.url='https://ar5iv.labs.arxiv.org/html/2611.07854';info=await api.info({...message,document:{...document,sourceHost:'ar5iv.labs.arxiv.org'}});assert.equal(info.folder,'0-arXiv','Bilingual page uses the same unambiguous root even with only an HF child');
+ nativeInfo.folder='0-arXiv/HFPapers';info=await api.info({...message,document:{...document,sourceHost:'ar5iv.labs.arxiv.org'}});assert.equal(info.folder,'0-arXiv','HF archive ranking must not capture ordinary arXiv papers');
+ page.url='https://arxiv.org/abs/hep-th/9901001';info=await api.info({...message,document:{...document,sourceHost:'arxiv.org',published:'199901'}});assert.equal(calls.at(-1).conferenceYear,undefined,'Pre-2000 arXiv dates must not be treated as conference years');
+ page.url='https://huggingface.co/papers/2611.07854';nativeInfo.folder='0-Survey';info=await api.info({...message,document:{...document,articleKind:'review'}});assert.equal(info.folder,'0-Survey','Keep an explicit review classification');
+ nativeInfo.folder=null;nativeInfo.folders.push('arXiv');info=await api.info(message);assert.equal(info.folder,null,'Ambiguous arXiv roots must not select an arbitrary library directory');
+
+ page.url='https://dl.acm.org/doi/10.65109/FIXTURE';
+ const meeting={...message,document:{sourceHost:'dl.acm.org',journal:'AAMAS Proceedings',abbreviation:'AAMAS',itemType:'conferencePaper',published:'20260104'}};
+ await api.info(meeting);
+ assert.equal(calls.at(-1).conferenceYear,undefined,'Publication does not establish the edition');
+ await api.info({...meeting,document:{...meeting.document,conferenceYear:'2025',conferenceCode:'AAMAS2025'}});
+ assert.equal(calls.at(-1).conferenceYear,'2025');
+ assert.equal(calls.at(-1).conferenceCode,'AAMAS2025');
+ page.url='https://ieeexplore.ieee.org/document/11806727';
+ await api.info({...meeting,document:{...meeting.document,sourceHost:'ieeexplore.ieee.org',journal:'Example Conference',abbreviation:'EC'}});
+ assert.equal(calls.at(-1).conferenceYear,'2026','Keep the IEEE conference publication year fallback');
+
+ page.url='https://dl.acm.org/doi/10.1145/example';
+ await api.info({...meeting,document:{...meeting.document,journal:'Proceedings of SIGMOD',abbreviation:'SIGMOD',published:'20251216'}});
+ assert.equal(calls.at(-1).conferenceYear,undefined,'SIGMOD release date can predate its edition');
+ await api.info({...meeting,document:{...meeting.document,journal:'Example Conference',abbreviation:'EC',conferenceEditionConflict:true}});
+ assert.equal(calls.at(-1).conferenceYear,undefined,'A publication date cannot resolve conflicting conference editions');
+ page.url='https://openreview.net/forum?id=CONF_TEST';
+ await api.info({...meeting,document:{...meeting.document,sourceHost:'openreview.net',journal:'International Conference on Learning Representations',abbreviation:'ICLR',published:'20250926'}});
+ assert.equal(calls.at(-1).conferenceYear,undefined,'OpenReview dates cannot supply a missing conference edition');
+ const previousPDFPath='D:\\PaperLib\\0-Confs\\ICLR\\2026\\T_20260126a_ICLR2026_（）Paper.pdf';
+ nativeInfo.renamedPath='D:\\PaperLib\\0-Confs\\ICLR\\26\\T260126a_ICLR26_（）Paper.pdf';
+ store['pdfDownloadPage:'+page.id]=7;
+ store['pdfDownloadJob:7']={id:7,serverID:'test',state:'complete',result:{path:previousPDFPath,attachmentKey:'KEEP'},supplements:[{path:previousPDFPath.slice(0,-4)+' - 补充材料\\data.zip'}]};
+ await api.info(message);
+ assert.equal(calls.at(-1).previousPDFPath,previousPDFPath);
+ assert.equal(store['pdfDownloadJob:7'].result.path,nativeInfo.renamedPath);
+ assert.equal(store['pdfDownloadJob:7'].result.attachmentKey,'KEEP');
+ assert.equal(store['pdfDownloadJob:7'].supplements[0].path,nativeInfo.renamedPath.slice(0,-4)+' - 补充材料\\data.zip');
+ console.log('PASS HF subfolder planning/reuse, unchanged arXiv symbol, ordinary arXiv mapping isolation and explicit article classification');
+})().catch(e=>{console.error(e);process.exitCode=1});

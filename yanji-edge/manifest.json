@@ -1,20 +1,103 @@
 {
   "manifest_version": 3,
   "name": "研迹 · Zotero 网页标注",
-  "version": "0.14.0",
+  "version": "0.25.0",
   "description": "中文网页标注、原文段落定位，将九类摘录整理到 Zotero 10 的一份文献笔记。",
-  "permissions": ["storage", "tabs", "sidePanel", "clipboardWrite", "unlimitedStorage"],
-  "optional_permissions": ["downloads"],
-  "host_permissions": ["http://127.0.0.1:23119/*"],
-  "optional_host_permissions": ["https://api.niutrans.com/*", "https://translate.googleapis.com/*", "https://translation.googleapis.com/*", "https://edge.microsoft.com/*", "https://api.cognitive.microsofttranslator.com/*"],
-  "background": { "service_worker": "background.js" },
-  "action": { "default_title": "研迹：查看本文标注", "default_icon": { "16": "icons/16.png", "32": "icons/32.png" } },
-  "icons": { "16": "icons/16.png", "32": "icons/32.png", "48": "icons/48.png", "128": "icons/128.png" },
-  "side_panel": { "default_path": "panel.html" },
-  "options_ui": { "page": "options.html", "open_in_tab": false },
-  "content_scripts": [{
-    "matches": ["http://*/*", "https://*/*", "file:///*"],
-    "js": ["shared.js", "pdf-document.js", "anchor.js", "content.js", "references.js", "reading.js"],
-    "run_at": "document_idle"
-  }]
+  "permissions": [
+    "storage",
+    "tabs",
+    "sidePanel",
+    "clipboardWrite",
+    "unlimitedStorage",
+    "alarms"
+  ],
+  "optional_permissions": [
+    "downloads",
+    "notifications"
+  ],
+  "host_permissions": [
+    "http://127.0.0.1:23119/*"
+  ],
+  "optional_host_permissions": [
+    "https://api.niutrans.com/*",
+    "https://translate.googleapis.com/*",
+    "https://translation.googleapis.com/*",
+    "https://edge.microsoft.com/*",
+    "https://api.cognitive.microsofttranslator.com/*",
+    "https://*/*",
+    "http://*/*"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "action": {
+    "default_title": "研迹：查看本文标注",
+    "default_icon": {
+      "16": "icons/16.png",
+      "32": "icons/32.png"
+    }
+  },
+  "icons": {
+    "16": "icons/16.png",
+    "32": "icons/32.png",
+    "48": "icons/48.png",
+    "128": "icons/128.png"
+  },
+  "side_panel": {
+    "default_path": "panel.html"
+  },
+  "options_ui": {
+    "page": "options.html",
+    "open_in_tab": false
+  },
+  "web_accessible_resources": [{
+    "resources": ["dock.html"],
+    "matches": ["http://*/*", "https://*/*", "file:///*"]
+  }],
+  "content_scripts": [
+    {
+      "matches": ["http://*/*", "https://*/*", "file:///*"],
+      "js": ["panel-dock-host.js"],
+      "run_at": "document_idle"
+    },
+    {
+      "matches": [
+        "http://*/*",
+        "https://*/*",
+        "file:///*"
+      ],
+      "js": [
+        "shared.js",
+        "pdf-document.js",
+        "anchor.js",
+        "content.js",
+        "references.js",
+        "reading.js"
+      ],
+      "run_at": "document_idle",
+      "exclude_matches": [
+        "https://journals.sagepub.com/*"
+      ]
+    },
+    {
+      "matches": [
+        "https://journals.sagepub.com/*"
+      ],
+      "js": [
+        "sage-reader.js",
+        "shared.js",
+        "pdf-document.js",
+        "anchor.js",
+        "content.js",
+        "references.js",
+        "reading.js"
+      ],
+      "all_frames": true,
+      "match_origin_as_fallback": true,
+      "run_at": "document_idle"
+    }
+  ],
+  "content_security_policy": {
+    "extension_pages": "script-src 'self' 'wasm-unsafe-eval'; object-src 'self'"
+  }
 }

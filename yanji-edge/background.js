@@ -1,4 +1,4 @@
-importScripts("shared.js", "zotero.js", "reading-store.js", "store.js", "pdf-sync.js", "pdf-document.js", "pdf-download.js", "reference-service.js");
+importScripts("shared.js", "template-note.js", "zotero.js", "reading-store.js", "store.js", "pdf-sync.js", "pdf-document.js", "journal-preferences.js", "pdf-download.js", "reference-service.js", "reference-library.js", "focus-core.js", "focus-timer.js", "comparison-core.js", "comparison-store.js", "study-service.js", "panel-dock.js");
 const Y = Yanji;
 const Z = YanjiZotero;
 const S = YanjiStore;
@@ -17,8 +17,36 @@ async function updateBadge(tabId, page, settings) {
 }
 async function pageGet(meta, tabId) {
   if (!meta || typeof meta.url !== "string" || !/^(https?:|file:)/.test(meta.url)) throw new Error("文章地址无效。");
+  const url=new URL(meta.url),hf=url.hostname==='huggingface.co'&&/^\/papers\/\d{4}\.\d{4,5}(?:v\d+)?\/?$/.test(url.pathname);
+  const title=hf&&typeof meta.title==='string'?meta.title.replace(/^Paper page\s*-\s*/i,'').trim():meta.title;
   const id = Y.pageID(meta);
-  const page = await getPage(id) || { id, url: meta.url, title: meta.title, doi: meta.doi || "", annotations: [], updatedAt: "", binding: null };
+  let stored = await getPage(id);
+  if (!stored && !meta.doi && meta.legacyDoi && Y.arxivID(meta.url)) {
+    // Preserve annotations saved before the bibliography DOI was excluded from arXiv HTML.
+    const legacyArxivDoi = Y.doi(meta.legacyDoi);
+    const legacy = /^10\.\d{4,9}\/\S+$/.test(legacyArxivDoi) ? await getPage("doi:" + legacyArxivDoi) : null;
+    if (legacy && Y.cleanURL(legacy.url) === Y.cleanURL(meta.url)) {
+      stored = legacy;
+      if (stored.doi) {
+        stored.legacyArxivDoi = legacyArxivDoi;
+        stored.doi = "";
+        if (stored.binding?.via === "doi") {
+          stored.binding = null;
+          delete stored.match;
+          delete stored.sync;
+        }
+        await S.write(stored);
+      }
+    }
+  }
+  const page = stored || { id, url: meta.url, title, doi: meta.doi || "", annotations: [], updatedAt: "", binding: null };
+  let updated = false;
+  if (Y.arxivID(meta.url) && meta.arxivPublicationDoi && meta.arxivPublicationDoi === page.doi && page.arxivPublicationDoi !== page.doi) {
+    page.arxivPublicationDoi = page.doi;
+    updated = true;
+  }
+  if (stored && (hf || meta.sourceType === "pdf") && title && page.title !== title) { page.title = title; updated = true; }
+  if (stored && updated) await S.write(page);
   const settings = await getSettings();
   await updateBadge(tabId, page, settings);
   return { page, settings };
@@ -39,15 +67,21 @@ function matchDOI(id) {
   const task = (async () => {
     const page = await getPage(id);
     if (page?.binding) return page;
-    if (!page?.doi) return setPageState(id, { match: { status: "no_doi" } });
+    const arxiv = Y.arxivID(page?.url);
+    if (!page?.doi && !arxiv) return setPageState(id, { match: { status: "no_doi" } });
     await Z.connect();
-    const rows = await Z.findDOI(page.doi);
+    let by = arxiv ? "arxiv" : "doi";
+    let rows = arxiv ? await Z.findArxiv(arxiv) : [];
+    if (!arxiv || (!rows.length && page.doi && page.arxivPublicationDoi === page.doi)) {
+      by = "doi";
+      rows = await Z.findDOI(page.doi);
+    }
     return mutate(async () => {
       const latest = await getPage(id);
       if (latest.binding) return latest;
-      latest.match = { status: rows.length === 1 ? "linked" : rows.length ? "ambiguous" : "waiting", candidates: rows, checkedAt: new Date().toISOString() };
+      latest.match = { status: rows.length === 1 ? "linked" : rows.length ? "ambiguous" : "waiting", candidates: rows, checkedAt: new Date().toISOString(), ...(by === "arxiv" ? { by } : {}) };
       delete latest.sync;
-      if (rows.length === 1) latest.binding = { serverID: Z.connection.serverID, itemKey: rows[0].key, title: rows[0].title, via: "doi" };
+      if (rows.length === 1) latest.binding = { serverID: Z.connection.serverID, itemKey: rows[0].key, title: rows[0].title, via: by };
       await S.write(latest);
       return latest;
     });
@@ -63,23 +97,46 @@ function pageOpen(id) {
     try {
       page = await matchDOI(id);
       if (page.binding && (await getSettings()).autoSyncOnOpen) {
-        const synced = await syncPage(id, false, false);
-        page = await setPageState(id, { sync: { ...synced, status: "synced", at: new Date().toISOString() } });
+        page = (await syncAndRecord(page, false, false)).page;
       }
     } catch (error) {
-      page = await setPageState(id, { sync: { status: "error", code: error.code || "ERROR", message: error.message } });
+      page = await mutate(async () => {
+        const latest = await getPage(id);
+        if (!latest || latest.binding?.itemKey !== page.binding?.itemKey ||
+            latest.binding?.serverID !== page.binding?.serverID || latest.updatedAt !== page.updatedAt) return latest;
+        latest.sync = {status:"error", code:error.code || "ERROR", message:error.message,
+          ...(latest.sync?.noteKey ? {noteKey:latest.sync.noteKey} : {})};
+        await chrome.storage.local.set({["page:"+id]:latest});
+        return latest;
+      });
     }
     return page;
   })().finally(() => openFlights.delete(id));
   openFlights.set(id, task);
   return task;
 }
-async function syncPage(id, force, interactive = true) {
+// Commit only the revision sent to Zotero. An edit that arrived in flight stays pending.
+async function syncAndRecord(source, force, interactive, templateChoice) {
+  const snapshot = {binding:source.binding};
+  const result = await syncPage(source.id, force, interactive, templateChoice, snapshot);
+  return mutate(async () => {
+    const latest = await getPage(source.id);
+    if (!sameBinding(latest?.binding,snapshot.binding)) throw Error("已切换关联文献，请核对当前条目后再更新。");
+    const changed = latest.updatedAt !== snapshot.updatedAt || latest.annotations.length !== snapshot.count ||
+      latest.annotations.some((row,i)=>row.id !== snapshot.keys[i][0] || row.updatedAt !== snapshot.keys[i][1]);
+    latest.sync = changed ? {status:"pending",noteKey:result.noteKey}
+      : {...result, status:"synced", at:new Date().toISOString()};
+    await chrome.storage.local.set({["page:"+source.id]:latest});
+    return {page:latest, result:changed ? {...result,pending:true} : result};
+  });
+}
+async function syncPage(id, force, interactive = true, templateChoice, snapshot) {
   await S.ready();
   const page = await getPage(id);
   if (!page?.binding) throw new Error("请先关联 Zotero 文献。");
   await Z.connect();
   const binding = page.binding;
+  if (snapshot && !sameBinding(binding,snapshot.binding)) throw Error("关联文献已变化，请重新打开后再试。");
   if (binding.serverID !== Z.connection.serverID) throw new Error("当前 Zotero 文献库已改变，请重新关联文献。");
   const lock = linkID(binding);
   if (syncLocks.has(lock)) throw new Error("这篇文献正在更新，请等待本次写入完成。");
@@ -88,6 +145,13 @@ async function syncPage(id, force, interactive = true) {
     const parent = await Z.read(`${Z.library}/items/${binding.itemKey}`);
     if (["note", "attachment", "annotation"].includes(parent.data.itemType) || parent.data.deleted) throw new Error("关联条目不是有效的文献，请重新关联。");
     const pages = await S.linked(binding);
+    const selected = pages.find(row=>row.id === id);
+    if (!selected) throw Error("关联文献已变化，请重新打开后再试。");
+    if (snapshot) {
+      snapshot.updatedAt = selected.updatedAt;
+      snapshot.keys = selected.annotations.map(row=>[row.id,row.updatedAt]);
+      snapshot.count = snapshot.keys.length;
+    }
     const annotations = [...new Map(pages.flatMap(row => row.annotations).map(row => [row.id, row])).values()];
     const settings = await getSettings();
     let link = (await chrome.storage.local.get(lock))[lock];
@@ -97,21 +161,32 @@ async function syncPage(id, force, interactive = true) {
     let note = notes[0];
     if (link?.noteKey && !note) note = await Z.read(`${Z.library}/items/${link.noteKey}`, true);
     if (note && (note.data.deleted || note.data.parentItem !== binding.itemKey || !note.data.tags.some(value => value.tag === Z.tag))) throw new Error("原专用笔记已移入回收站，或归属、标记已改变，已停止覆盖。请先在 Zotero 中恢复或检查这份笔记。");
-    let manual = `<h2>${Y.summaryTitle}</h2><p></p>`;
+    const T=YanjiTemplateNotes;
+    let manual = `<h2>${Y.summaryTitle}</h2><p></p>`, prefix="", templated=!!note&&(link?.layout==="template"||T.hasMarker(note.data.note)), templateName=link?.templateName||"", previousParts;
     if (note) {
-      const parts = Y.splitNote(note.data.note);
-      manual = parts.manual;
+      const parts = templated?T.split(note.data.note):Y.splitNote(note.data.note);previousParts=parts;
+      if(templated)prefix=parts.prefix;else manual=parts.manual;
       if (!force && (!link?.lastManaged || parts.managed !== link.lastManaged)) {
-        const error = new Error("Zotero 中的摘录区已被手动修改，或本机缺少上次写入记录。请先查看笔记；确认后可重建摘录区，文末手写总结会保留。");
+        const error = new Error("Zotero 中的标注区已被手动修改，或本机缺少上次写入记录。已停止覆盖，模板和手写内容保留。");
         error.code = "MANAGED_CONFLICT";
         throw error;
       }
     }
-    const plan = Y.planNote(settings, { title: parent.data.title }, annotations, manual);
+    if(templateChoice){
+      if(templated){
+        if(templateName&&templateName!==templateChoice.templateName)throw Object.assign(Error("这篇文献已有模板笔记。请在 Zotero 编辑原笔记，避免替换手写内容。"),{code:"TEMPLATE_ALREADY_CREATED"});
+      }else{
+        prefix=templateChoice.html;
+        const summaryBody=manual.replace(/^<h2\b[^>]*>[\s\S]*?<\/h2>/i,"");
+        if(summaryBody.replace(/<[^>]*>|&nbsp;|&#160;/gi,"").trim()||/<(?:img|table|ul|ol|blockquote)\b/i.test(summaryBody))prefix+=manual;
+        templated=true;templateName=templateChoice.templateName;
+      }
+    }
+    const plan = templated?T.plan(settings,{title:parent.data.title},annotations,prefix):Y.planNote(settings,{title:parent.data.title},annotations,manual);
     const { managed, html, length } = plan;
     const contentHash = await digest(managed);
     if (note) {
-      const parts = Y.splitNote(note.data.note);
+      const parts = previousParts;
       if (link?.contentHash === contentHash && parts.managed === link.lastManaged && !parts.legacyHeading) return { noteKey: note.key, unchanged: true, count: annotations.length, length };
       await Z.write(`${Z.library}/items/${note.key}`, "PATCH", { note: html }, { "If-Unmodified-Since-Version": String(note.version) }, interactive);
     } else {
@@ -123,15 +198,55 @@ async function syncPage(id, force, interactive = true) {
       note = { key };
     }
     const saved = await Z.read(`${Z.library}/items/${note.key}`);
-    const savedParts = Y.splitNote(saved.data.note);
-    await chrome.storage.local.set({ [lock]: { noteKey: note.key, lastManaged: savedParts.managed, contentHash, syncedAt: new Date().toISOString(), count: annotations.length } });
+    const savedParts = templated?T.split(saved.data.note):Y.splitNote(saved.data.note);
+    await chrome.storage.local.set({ [lock]: { noteKey: note.key, lastManaged: savedParts.managed, contentHash, syncedAt: new Date().toISOString(), count: annotations.length, ...(templated?{layout:"template",templateName}:{}) } });
     return { noteKey: note.key, count: annotations.length, unchanged: false, length };
   } finally { syncLocks.delete(lock); }
 }
+async function libraryToolsBridge(data, feature = "笔记模板", minVersion = "0.7.0", serverID) {
+  await Z.connect();
+  if(serverID && Z.connection.serverID !== serverID) throw Error("Zotero 文献库已改变，请重新关联。");
+  try{return await Z.write("../yanji/library-tools","POST",data,serverID?{"Zotero-Server-ID":serverID}:{},true,120000);}
+  catch(error){
+    if(error.message.includes("404") || error.code === "INVALID_ACTION"){
+      throw Error("请将 Zotero 研迹配套插件更新至 " + minVersion + "，以使用" + feature + "。");
+    }
+    throw error;
+  }
+}
+async function linkedPage(message){
+  await S.ready();
+  let stored=await getPage(message.pageId);
+  if(!stored&&message.meta){
+    const result=await mutate(()=>pageGet(message.meta));stored=result.page;
+    if(stored.id!==message.pageId)throw Error("文章标识已变化，请重新打开操作窗口。");
+    await mutate(()=>S.write(stored));
+  }
+  if(!stored)throw Error("请先打开文章。");
+  const linked=await matchDOI(stored.id);
+  if(!linked.binding)throw Error(linked.match?.status==="ambiguous"?"请先选择要关联的 Zotero 文献。":"请先将文献加入 Zotero 并关联。");
+  await Z.connect();if(linked.binding.serverID!==Z.connection.serverID)throw Error("Zotero 文献库已改变，请重新关联。");
+  return linked;
+}
+async function previewTemplate(message){
+  const current=await linkedPage(message),rendered=await libraryToolsBridge({action:"preview",itemKey:current.binding.itemKey,templateName:message.templateName});
+  const pages=await S.linked(current.binding),annotations=[...new Map(pages.flatMap(p=>p.annotations).map(row=>[row.id,row])).values()];
+  const plan=YanjiTemplateNotes.plan(await getSettings(),{title:current.title},annotations,rendered.html);
+  return{...rendered,html:plan.html};
+}
+async function applyTemplate(message){
+  const current=await linkedPage(message),rendered=await libraryToolsBridge({action:"verify-preview",itemKey:current.binding.itemKey,token:message.token});
+  return (await syncAndRecord(current,false,true,rendered)).result;
+}
 async function handle(message, sender) {
+  if(sender.url?.startsWith(chrome.runtime.getURL('reader.html'))&&Number.isInteger(message.readerTabId)){
+    const tab=await chrome.tabs.get(message.readerTabId);if(tab.url!==sender.url)throw Error('PDF 阅读器上下文已变化。');sender={...sender,tab};
+  }
   const internal = sender.url?.startsWith(chrome.runtime.getURL(""));
   const { type } = message;
+  if (type.startsWith("PANEL_DOCK_")) return YanjiPanelDock.handle(message, sender);
   if (type === "ANN_FOCUS" || type === "READING_CHANGED") return true;
+  if(type==="STUDY_OPEN"||type.startsWith("FOCUS_")||type.startsWith("CMP_")){if(!internal)throw Error("学习工具仅限研迹界面操作。");return YanjiStudyTools.handle(message);}
   if (type.startsWith("READ_")) {
     const R = YanjiReadingStore;
     if (!internal && !/^(https?:|file:)/.test(sender.tab?.url || "")) throw Error("阅读操作来源无效。");
@@ -142,7 +257,7 @@ async function handle(message, sender) {
     if (type === "READ_TRAIL") return mutate(() => R.captureTrail(message.meta, message.href, message.point, sender.tab));
     if (type === "READ_STATUS") return R.status(message.urls);
     if (type === "READ_TOGGLE") return mutate(() => R.toggle(message.url, message.title, message.saved));
-    if (type === "READ_LIST") return R.list(Number.isInteger(message.offset) && message.offset >= 0 ? message.offset : 0, !!message.countOnly);
+    if (type === "READ_LIST") return R.list(Number.isInteger(message.offset) && message.offset >= 0 ? message.offset : 0, !!message.countOnly, message.query);
     if (type === "READ_OPEN") return R.open(message.url);
     if (type === "READ_SOURCE") return R.returnSource(message.tabId);
     throw Error("未知阅读操作。");
@@ -157,6 +272,8 @@ async function handle(message, sender) {
     if (["REF_SETTINGS_GET", "REF_SETTINGS_SAVE", "REF_TOGGLE", "REF_TEST"].includes(type) && !internal) throw Error("翻译设置仅限扩展内部界面。");
     if (type === "REF_SETTINGS_GET") return { config: await R.config(), providers: R.providers };
     if (type === "REF_STATE") return R.state(await R.config());
+    if (type === "REF_LIBRARY_LOOKUP") return YanjiReferenceLibrary.lookup(message);
+    if (type === "REF_LIBRARY_OPEN") return YanjiReferenceLibrary.open(message.key);
     if (type === "REF_SETTINGS_SAVE") return mutate(() => R.save(message.config));
     if (type === "REF_TOGGLE") return mutate(async () => {
       if (typeof message.enabled !== "boolean") throw Error("翻译开关无效。");
@@ -167,24 +284,61 @@ async function handle(message, sender) {
       return R.save({ ...config, [Y.translationScopes[area]]: message.enabled });
     });
     if (type === "REF_TRANSLATE") return R.translate(message.text, false, message.area || "references");
-    if (type === "REF_TEST") return R.translate("Reference title translation for academic reading", true);
+    if (type === "REF_TEST") return R.testConfig(message.config || await R.config());
     if (type === "REF_PROGRESS") return true;
     throw Error("未知翻译操作。");
   }
-  if (["CONNECT", "SEARCH", "BIND", "SYNC", "CHECK_DOI", "ANN_ALIGN", "PDF_SCAN", "PDF_SAVE", "PDF_PREVIEW", "PDF_DOWNLOAD_INFO", "PDF_DOWNLOAD_ROOT", "PDF_DOWNLOAD_START", "PDF_DOWNLOAD_LATEST", "PAPER_STATUS", "SETTINGS_SAVE", "CONFIG_EXPORT", "CONFIG_IMPORT", "BACKUP_META", "BACKUP_CHECK", "IMPORT_BEGIN", "IMPORT_CHUNK", "IMPORT_END", "PAGES"].includes(type) && !internal) throw new Error("此操作仅限扩展内部界面。");
+  if (["READER_HTML", "CONNECT", "SEARCH", "BIND", "SYNC", "CHECK_DOI", "ANN_ALIGN", "PDF_SCAN", "PDF_SAVE", "PDF_PREVIEW", "PDF_DOWNLOAD_INFO", "PDF_DOWNLOAD_ROOT", "PDF_DOWNLOAD_OPEN_FOLDER", "PDF_DOWNLOAD_START", "PDF_DOWNLOAD_SUPPLEMENTS", "PDF_DOWNLOAD_LATEST", "PAPER_STATUS", "JOURNAL_GET", "JOURNAL_SAVE", "JOURNAL_SCAN", "SETTINGS_SAVE", "CONFIG_EXPORT", "CONFIG_IMPORT", "BACKUP_META", "BACKUP_CHECK", "IMPORT_BEGIN", "IMPORT_CHUNK", "IMPORT_END", "PAGES"].includes(type) && !internal) throw new Error("此操作仅限扩展内部界面。");
+  if(type==="ITEM_FIELDS_GET" || type==="ITEM_FIELDS_SAVE"){
+    if(!internal)throw Error("文献编辑仅限研迹界面操作。");
+    const current=await linkedPage(message), {itemKey,serverID}=current.binding;
+    const save=type==="ITEM_FIELDS_SAVE";
+    if(save && (message.itemKey!==itemKey || message.serverID!==serverID)) {
+      throw Error("关联文献已变化，请重新打开编辑窗口。");
+    }
+    const data=await libraryToolsBridge({action:save?"item-fields-save":"item-fields-get",itemKey,
+      ...(save?{revision:message.revision,tags:message.tags,hashTags:message.hashTags,shortNote:message.shortNote}:{})},
+      "文献编辑","0.9.0",serverID);
+    return {...data,serverID};
+  }
+  if(type.startsWith("NOTE_TEMPLATE_")){
+    if(!internal)throw Error("笔记模板仅限研迹界面操作。");
+    if(type==="NOTE_TEMPLATE_LIST"){
+      const list=await libraryToolsBridge({action:"templates"});
+      const current=message.pageId?await getPage(message.pageId):null;
+      const link=current?.binding?(await chrome.storage.local.get(linkID(current.binding)))[linkID(current.binding)]:null;
+      return{...list,existing:link?.layout==="template"?{noteKey:link.noteKey,templateName:link.templateName}:null};
+    }
+    if(type==="NOTE_TEMPLATE_PREVIEW")return previewTemplate(message);
+    if(type==="NOTE_TEMPLATE_APPLY")return applyTemplate(message);
+    if(type==="NOTE_TEMPLATE_OPEN")return libraryToolsBridge({action:"open-note",itemKey:message.noteKey});
+    throw Error("未知模板操作。");
+  }
   await S.ready();
+  if(type==="READER_HTML"){await Z.connect();return Z.write("../yanji/pdf/files","POST",{action:"reader-html",html:message.html,key:message.key},{},true);}
+  if(type==='JOURNAL_GET')return YanjiJournals.get();
+  if (type === "JOURNAL_SAVE") return mutate(async()=>{
+    if (message.expectedRevision !== undefined && message.expectedRevision !== ((await YanjiJournals.get()).revision || "")) {
+      throw Error("期刊偏好已在其他窗口修改。请先保留当前填写内容，再重新读取。");
+    }
+    return YanjiJournals.save(message.preferences);
+  });
+  if(type==='JOURNAL_SCAN'){const catalog=await YanjiJournals.catalog();return mutate(()=>YanjiJournals.merge(catalog));}
   if (type === "PDF_DOWNLOAD_INFO") return YanjiPDFDownload.info(message);
   if (type === "PDF_DOWNLOAD_ROOT") return YanjiPDFDownload.root();
+  if (type === "PDF_DOWNLOAD_OPEN_FOLDER") return YanjiPDFDownload.openFolder(message.folder, message.root);
   if (type === "PDF_DOWNLOAD_START") return YanjiPDFDownload.start(message);
+  if (type === "PDF_DOWNLOAD_SUPPLEMENTS") return YanjiPDFDownload.startSupplements(message);
   if (type === "PDF_DOWNLOAD_LATEST") return YanjiPDFDownload.latest(message.pageId);
   if (type === "PDF_SCAN") return YanjiPDFSync.scan(message.pageId,message.attachmentKey);
   if (type === "PDF_SAVE") return YanjiPDFSync.save(message.token,message.selections);
   if (type === "PDF_PREVIEW") return YanjiPDFSync.preview(message.token,message.id,message.index);
-  if (type === "PAGE_GET") return pageGet(message.meta, sender.tab?.id);
+  if (type === "PAGE_GET") return mutate(()=>pageGet(message.meta, sender.tab?.id));
   if (type === "PAGE_OPEN") {
-    const { page } = await pageGet(message.meta, sender.tab?.id);
+    const { page } = await mutate(()=>pageGet(message.meta, sender.tab?.id));
     return pageOpen(page.id);
   }
+  if(type==="READER_READY")return true;
   if (type === "SETTINGS_GET") return getSettings();
   if(type==='PAPER_STATUS')return mutate(async()=>{
     const page=await getPage(message.pageId),settings=await getSettings();
@@ -198,7 +352,7 @@ async function handle(message, sender) {
     const annotation = message.annotation;
     Y.validateAnnotation(annotation, new Set(settings.categories.map(row => row.id)));
     const now = new Date().toISOString();
-    page.annotations.push({ ...annotation, id: crypto.randomUUID(), url: message.meta.url, title: message.meta.title, createdAt: now, updatedAt: now });
+    page.annotations.push({ ...annotation, id: crypto.randomUUID(), url: message.meta.url, title: page.title, createdAt: now, updatedAt: now });
     page.updatedAt = now;
     page.sync = { status: "pending", noteKey: page.sync?.noteKey };
     await S.write(page);
@@ -209,6 +363,10 @@ async function handle(message, sender) {
     const page = await getPage(message.pageId);
     const annotation = page?.annotations.find(row => row.id === message.id);
     if (!annotation) throw new Error("这条标注已不存在，请刷新页面。");
+    if (message.expected && (message.expected.category !== annotation.category ||
+        message.expected.comment !== (annotation.comment || ""))) {
+      throw Object.assign(Error("标注已在其他窗口更新，请核对后重试。"), {code:"ANNOTATION_CHANGED"});
+    }
     let undoToken;
     if (type === "ANN_DELETE") {
       undoToken = crypto.randomUUID();
@@ -266,6 +424,7 @@ async function handle(message, sender) {
     if (["note", "annotation", "attachment"].includes(parent.data.itemType)) throw new Error("请选择文献父条目。");
     const page = await getPage(message.pageId) || message.page;
     if (!page || page.id !== message.pageId) throw new Error("请先打开文章。");
+    if (page.binding && syncLocks.has(linkID(page.binding))) throw Error("当前文献正在更新，完成后再更换关联。");
     page.binding = { serverID: Z.connection.serverID, itemKey: parent.key, title: parent.data.title, via: "manual" };
     page.match = { status: "linked" };
     delete page.sync;
@@ -276,10 +435,8 @@ async function handle(message, sender) {
   if (type === "SYNC") {
     if (openFlights.has(message.pageId)) await openFlights.get(message.pageId);
     const page = await matchDOI(message.pageId);
-    if (!page.binding) throw Object.assign(new Error(page.match.status === "ambiguous" ? "DOI 对应多篇文献，请选择。" : page.match.status === "waiting" ? "尚未入库，标注已缓存。PDF 识别为文献后重新打开网页或更新笔记。" : "网页没有 DOI，请手动关联文献。"), { code: page.match.status === "ambiguous" ? "AMBIGUOUS" : "UNMATCHED" });
-    const result = await syncPage(message.pageId, !!message.force);
-    await setPageState(message.pageId, { sync: { ...result, status: "synced", at: new Date().toISOString() } });
-    return result;
+    if (!page.binding) throw Object.assign(new Error(page.match.status === "ambiguous" ? (page.match.by === "arxiv" ? "arXiv 编号对应多篇文献，请选择。" : "DOI 对应多篇文献，请选择。") : page.match.status === "waiting" ? "尚未入库，标注已缓存。PDF 识别为文献后重新打开网页或更新笔记。" : "网页没有 DOI，请手动关联文献。"), { code: page.match.status === "ambiguous" ? "AMBIGUOUS" : "UNMATCHED" });
+    return (await syncAndRecord(page,!!message.force,true)).result;
   }
   if (type === "POPUP_SIZE") return mutate(async () => {
     const settings = await getSettings();
@@ -290,23 +447,29 @@ async function handle(message, sender) {
     await chrome.storage.local.set({ settings: Y.validateSettings(settings) });
     return settings;
   });
-  if (type === "CONFIG_EXPORT") return { format: "yanji-config", version: 1, settings: Y.configSettings(await getSettings()) };
+  if (type === "CONFIG_EXPORT") return { format: "yanji-config", version: 1, settings: Y.configSettings(await getSettings()),journalPreferences:YanjiJournals.portable(await YanjiJournals.get()) };
   if (["SETTINGS_SAVE", "CONFIG_IMPORT"].includes(type)) return mutate(async () => {
     if (type === "CONFIG_IMPORT" && (message.config?.format !== "yanji-config" || message.config.version !== 1)) throw new Error("请选择研迹配置文件。");
     const settings = Y.validateSettings(type === "CONFIG_IMPORT" ? message.config.settings : message.settings);
     const ids = new Set(settings.categories.map(row => row.id));
     for (const page of await S.summaries()) if (Object.keys(page.categories).some(id => !ids.has(id))) throw new Error("被删除的分类还有标注，请先修改这些标注的分类。");
+    if(type==='CONFIG_IMPORT'&&message.config.journalPreferences)YanjiJournals.validate(message.config.journalPreferences);
     await chrome.storage.local.set({ settings });
+    if(type==='CONFIG_IMPORT'&&message.config.journalPreferences)await YanjiJournals.importConfig(message.config.journalPreferences);
     return settings;
   });
   if (type === "PAGES") {
-    const rows = (await S.summaries()).filter(row => row.id !== message.exclude).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt) || a.id.localeCompare(b.id));
-    const offset = Number.isInteger(message.offset) && message.offset >= 0 ? message.offset : 0;
-    return { items: rows.slice(offset, offset + 50), total: rows.length, next: offset + 50 < rows.length ? offset + 50 : null };
+    const terms = Y.searchTerms(message.query);
+    const rows = (await S.summaries()).filter(row => row.id !== message.exclude &&
+      (!terms.length || Y.matchesTerms(Y.searchText([row.title,row.doi,row.binding?.title].join(" ")), terms)))
+      .sort((a,b)=>b.updatedAt.localeCompare(a.updatedAt) || a.id.localeCompare(b.id));
+    const requested = Number.isInteger(message.offset) && message.offset >= 0 ? message.offset : 0;
+    const offset = Math.min(requested,Math.max(0,Math.floor((rows.length - 1) / 50) * 50));
+    return {items:rows.slice(offset,offset + 50), total:rows.length, offset, next:offset + 50 < rows.length ? offset + 50 : null};
   }
   if (type === "BACKUP_META") {
     const header = await S.manifest(message.pdfLinks);
-    if (message.pdfLinks) header.readingData = await YanjiReadingStore.exportData();
+    if (message.pdfLinks) {header.readingData = await YanjiReadingStore.exportData();header.journalPreferences=YanjiJournals.portable(await YanjiJournals.get());}
     return header;
   }
   if (type === "BACKUP_CHECK") {
@@ -320,12 +483,13 @@ async function handle(message, sender) {
     for (const row of settings.categories) if (!merged.has(row.id)) merged.set(row.id, row);
     if (merged.size > 30) throw new Error("合并后超过 30 个分类，请先整理分类再导入。");
     const token = crypto.randomUUID();
-    imports.set(token, { settings: { ...existingSettings, categories: [...merged.values()] }, ids: new Set(merged.keys()), parts: [], sequence: 0, count: 0,pdfLinks:S.validatePDFLinks(message.pdfLinks), reading: await YanjiReadingStore.validateData(message.readingData) });
+    imports.set(token, { settings: { ...existingSettings, categories: [...merged.values()] }, ids: new Set(merged.keys()), parts: [], sequence: 0, count: 0,pdfLinks:S.validatePDFLinks(message.pdfLinks), reading: await YanjiReadingStore.validateData(message.readingData),journals:message.journalPreferences?YanjiJournals.validate(message.journalPreferences):null });
     return token;
   });
   if (type === "IMPORT_END") return mutate(async()=>{
     const session=imports.get(message.token);
     if (session) await YanjiReadingStore.merge(session.reading);
+    if(session?.journals)await YanjiJournals.importConfig(session.journals,true);
     if(session&&Object.keys(session.pdfLinks).length)await chrome.storage.local.set({...session.pdfLinks,dataRevision:crypto.randomUUID()});
     imports.delete(message.token);return true;
   });
@@ -395,10 +559,10 @@ chrome.windows.onBoundsChanged.addListener(window => {
   }).catch(error => console.error("研迹设置窗口", error));
 });
 chrome.runtime.onMessage.addListener((message, sender, respond) => {
+  if(message.targetReaderTab!==undefined||message.targetDockReaderTab!==undefined)return false;
   handle(message, sender).then(data => respond({ ok: true, data }), error => { console.error("研迹", error); respond({ ok: false, error: error.message, code: error.code || "ERROR" }); });
   return true;
 });
 chrome.runtime.onInstalled.addListener(async () => {
   await chrome.storage.local.set({ settings: await getSettings() });
 });
-chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true }).catch(error => console.error("研迹侧栏", error));

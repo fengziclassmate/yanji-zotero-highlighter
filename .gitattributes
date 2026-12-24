@@ -1,0 +1,8 @@
+# Keep the PDF reader data and installable archives byte-for-byte intact.
+*.bcmap binary
+*.wasm binary
+*.ttf binary
+*.pfb binary
+*.png binary
+*.xpi binary
+*.zip binary

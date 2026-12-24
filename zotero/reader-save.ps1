@@ -72,6 +72,18 @@ function Test-ReaderOutput([string]$path){
   return [Text.Encoding]::ASCII.GetString($header).Contains('%PDF-')-and[Text.Encoding]::ASCII.GetString($tail).Contains('%%EOF')
  }finally{$stream.Dispose()}
 }
+function Wait-ReaderStep([int]$seconds,[int]$intervalMs,[scriptblock]$probe){
+ $clock=[Diagnostics.Stopwatch]::StartNew()
+ $limit=$seconds*1000
+ do{
+  $value=& $probe
+  if($value){return $value}
+  $remaining=$limit-$clock.ElapsedMilliseconds
+  if($remaining-le0){break}
+  Start-Sleep -Milliseconds ([Math]::Min($remaining,$intervalMs))
+ }while($clock.ElapsedMilliseconds-lt$limit)
+ return $null
+}
 function Invoke-ReaderSave($request){
  $expected=$null
  if(-not[Uri]::TryCreate($request.url,[UriKind]::Absolute,[ref]$expected)-or$expected.Scheme-notin@('http','https')-or$expected.UserInfo){throw 'PDF 地址无效。'}
@@ -87,23 +99,29 @@ function Invoke-ReaderSave($request){
  }
  if($readers.Count-gt1){$foregroundReaders=@($readers|Where-Object {$_.Handle-eq[YanjiReaderWin]::GetForegroundWindow()});if($foregroundReaders.Count-eq1){$readers=$foregroundReaders}}
  if($readers.Count-ne1){throw '请保持对应 PDF 在 Edge 中打开；未找到唯一的 PDF 阅读窗口。'}
- $reader=$readers[0];$button=$null;$readyUntil=[DateTime]::UtcNow.AddSeconds(10)
- do{
+ $reader=$readers[0]
+ $saveCommand=Wait-ReaderStep 90 200 {
   if(-not(Test-ReaderAddress (Get-ReaderAddress $reader.Window) $expected)){throw 'PDF 页面已切换，已停止保存。'}
-  $button=Find-ReaderControl $reader.Window 'documentDownload'
-  if(-not$button){$button=Find-ReaderControl $reader.Window 'download'}
-  if(-not$button){$button=Find-ReaderControl $reader.Window 'save'}
-  if($button-and$button.Current.IsEnabled){break}
-  Start-Sleep -Milliseconds 200
- }while([DateTime]::UtcNow-lt$readyUntil)
- if(-not$button-or-not$button.Current.IsEnabled){throw 'PDF 阅读器尚未准备好，请等待 PDF 显示后重试。'}
+  try{
+   foreach($id in @('documentDownload','download','save')){
+    $button=Find-ReaderControl $reader.Window $id
+    if(-not$button){continue}
+    $invoke=$null
+    if($button.Current.IsEnabled-and$button.TryGetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern,[ref]$invoke)){return $invoke}
+    # A disabled preferred button does not make lower-priority controls safe to invoke.
+    return $null
+   }
+  }catch [System.Windows.Automation.ElementNotAvailableException]{
+   # Edge can replace its PDF toolbar while it loads.
+  }
+ }
+ if(-not$saveCommand){throw '等待 PDF 阅读器的下载或保存按钮超过 90 秒。请确认 PDF 已打开后重试。'}
  $before=[YanjiReaderWin]::Windows();$pii=''
  if($expected.AbsolutePath-match'/1-s2\.0-([^/]+)/main\.pdf$'){$pii=$Matches[1]}
  if(-not(Test-ReaderAddress (Get-ReaderAddress $reader.Window) $expected)){throw 'PDF 页面已切换，已停止保存。'}
- $button.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
- $dialog=$null
- for($i=0;$i-lt80-and-not$dialog;$i++){Start-Sleep -Milliseconds 100;$dialog=Get-ReaderSaveDialog $before $reader.Handle $pii}
- if(-not$dialog){throw '阅读器未显示可识别的保存窗口，请确认 PDF 已加载且没有其他对话框。'}
+ $saveCommand.Invoke()
+ $dialog=Wait-ReaderStep 30 100 {Get-ReaderSaveDialog $before $reader.Handle $pii}
+ if(-not$dialog){throw '已请求保存，但 30 秒内未出现可识别的保存窗口。请确认 PDF 已显示并关闭其他保存对话框后重试。'}
  if(-not(Test-ReaderAddress (Get-ReaderAddress $reader.Window) $expected)){throw 'PDF 页面已切换，已停止保存。'}
  $editHandle=[IntPtr]$dialog.Edit.Current.NativeWindowHandle;$saveHandle=[IntPtr]$dialog.Save.Current.NativeWindowHandle
  if([YanjiReaderWin]::GetAncestor($editHandle,2)-ne$dialog.Handle-or[YanjiReaderWin]::GetAncestor($saveHandle,2)-ne$dialog.Handle){throw 'PDF 保存窗口已变化，已停止。'}

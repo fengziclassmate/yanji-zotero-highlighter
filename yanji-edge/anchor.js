@@ -1,8 +1,8 @@
 (() => {
   const Y = Yanji;
-  const blocks = "p, li, blockquote, td, figcaption, h1, h2, h3, h4, h5, h6, div[id^='sp'], .para, [data-imt-p]";
+  const blocks = "p, li, blockquote, td, figcaption, h1, h2, h3, h4, h5, h6, div[id^='sp'], .para, [role='paragraph'], [data-imt-p], #bodyVue div.mag_rich_body_p";
   const translated = ".immersive-translate-target-wrapper, .immersive-translate-target-inner, [data-immersive-translate-translation-element], .immersive-translate-target, [data-yanji-ref-translation]";
-  const ignored = "script, style, noscript, textarea, input, [contenteditable='true'], #yanji-root";
+  const ignored = "script, style, noscript, textarea, input, [contenteditable='true'], [data-yanji-ui], #yanji-root";
   const element = node => node.nodeType === Node.ELEMENT_NODE ? node : node.parentElement;
   function textNodes(root, originalOnly = false) {
     const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, { acceptNode(node) {

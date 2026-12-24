@@ -10,7 +10,7 @@
   ].map(([id, name, color]) => ({ id, name, color, meaning: "" }));
   const defaults = {
     categories, defaultCategory: "content", quickCount: 3, style: "both",
-    navDots: true, badge: true, continuous: false, shortcuts: false,
+    navDots: true, badge: true, continuous: false, shortcuts: false, annotationLines: 3,
     noteTitle: "网页阅读标注", autoSyncOnOpen: true,
     toolbarExpanded: true, toolbarOpacity: 0.88, buttonSize: 28,
     toolbarWidth: 340, toolbarHeight: 0, editorWidth: 360, editorHeight: 0,
@@ -46,7 +46,13 @@
   }
   function paperStatuses(filename,config=defaults.paperStates){
     const result=Object.fromEntries(paperDimensions.map(key=>[key,config[key][0].code]));
-    const head=(filename||'').split('_')[0];
+    let head=(filename||'').split('_')[0];
+    // Match a configured code before stripping the date. A custom code can end in digits.
+    const last = head.split("-").at(-1);
+    const codes = [...paperDimensions.flatMap(key => config[key].map(row => row.code)), "ST", "SL", "SG", "G"];
+    const matched = codes.filter(Boolean).sort((a,b) => b.length-a.length).find(code =>
+      last.startsWith(code) && /^(?:\d{2}(?:\d{2}){0,2}|19\d{6})a?$/.test(last.slice(code.length)));
+    if (matched && !codes.includes(last)) head = head.slice(0, head.length-last.length) + matched;
     if(/^(?:S)?[TLG]$/.test(head)){
       if(head.startsWith('S'))result.importance='S';
       const old=head.at(-1);if(old==='G')result.publication='G';else result.reading=old;
@@ -55,8 +61,38 @@
   }
   const settingsWithDefaults = saved => ({ ...structuredClone(defaults), ...saved });
   const configSettings = saved => Object.fromEntries(Object.keys(defaults).map(key => [key, structuredClone(saved[key] ?? defaults[key])]));
-  const icon = name => `<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${({ download: '<path d="M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5"/>', back: '<path d="m10 5-7 7 7 7M3 12h18"/>', bookmark: '<path d="M6 3h12v18l-6-4-6 4Z"/>', resume: '<path d="M3 4v5h5"/><path d="M4 9a9 9 0 1 1-1 7M12 7v5l3 2"/>', folder: '<path d="M3 7V4h6l3 3h9v13H3Z"/>', preview: '<path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/>', external: '<path d="M14 3h7v7M21 3 10 14"/><path d="M10 3H3v18h18v-7"/>', close: '<path d="m6 6 12 12M6 18 18 6"/>', copy: '<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V4H4v12h4"/>', comment: '<path d="M20 11a8 8 0 0 1-8 8H4l1-5a8 8 0 1 1 15-3Z"/><path d="M8 9h8M8 13h5"/>', settings: '<path d="M4 7h16M4 17h16"/><circle cx="9" cy="7" r="3" fill="var(--bg)"/><circle cx="15" cy="17" r="3" fill="var(--bg)"/>', up: '<path d="m6 14 6-6 6 6"/>', down: '<path d="m6 10 6 6 6-6"/>', trash: '<path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7M14 10v7"/>', refresh: '<path d="M20 7v5h-5M4 17v-5h5M5.5 8a7 7 0 0 1 11.5-3l3 3M4 16l3 3a7 7 0 0 0 11.5-3"/>', locate: '<circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/>', more: '<circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/>' })[name]}</svg>`;
+  const icon = name => `<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${({ search: '<circle cx="10.5" cy="10.5" r="6.8"/><path d="m16 16 5 5"/>', check: '<path d="m4 13 5 5L20 6"/>', focus: '<circle cx="12" cy="13" r="8"/><path d="M12 9v4l3 2M9 2h6M12 2v3"/>', compare: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18M9 4v16M15 9v11"/>', info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v6"/><circle cx="12" cy="7" r=".8" fill="currentColor" stroke="none"/>', lock: '<rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3M12 14v3"/>', unlock: '<rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 7.5-2M12 14v3"/>', template: '<path d="M14 3H5v18h14V8Z"/><path d="M14 3v5h5M8 12h8M8 16h3M14 16h2"/>', download: '<path d="M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5"/>', back: '<path d="m10 5-7 7 7 7M3 12h18"/>', bookmark: '<path d="M6 3h12v18l-6-4-6 4Z"/>', resume: '<path d="M3 4v5h5"/><path d="M4 9a9 9 0 1 1-1 7M12 7v5l3 2"/>', folder: '<path d="M3 7V4h6l3 3h9v13H3Z"/>', preview: '<path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/>', external: '<path d="M14 3h7v7M21 3 10 14"/><path d="M10 3H3v18h18v-7"/>', close: '<path d="m6 6 12 12M6 18 18 6"/>', copy: '<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V4H4v12h4"/>', comment: '<path d="M20 11a8 8 0 0 1-8 8H4l1-5a8 8 0 1 1 15-3Z"/><path d="M8 9h8M8 13h5"/>', settings: '<path d="M4 7h16M4 17h16"/><circle cx="9" cy="7" r="3" fill="var(--bg)"/><circle cx="15" cy="17" r="3" fill="var(--bg)"/>', up: '<path d="m6 14 6-6 6 6"/>', down: '<path d="m6 10 6 6 6-6"/>', trash: '<path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7M14 10v7"/>', refresh: '<path d="M20 7v5h-5M4 17v-5h5M5.5 8a7 7 0 0 1 11.5-3l3 3M4 16l3 3a7 7 0 0 0 11.5-3"/>', locate: '<circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/>', more: '<circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/>', "dock-right": '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M15 4v16"/>', "dock-top": '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18"/>', "dock-bottom": '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 15h18"/>' })[name]}</svg>`;
   const normalize = value => String(value || "").replace(/\s+/g, " ").trim();
+  // Chrome storage and runtime messaging can enumerate the same properties in a different order.
+  const anchorFields = ["quote","original","paragraphText","translated","index","elementId","heading","before","after","prefix","suffix"];
+  function differentAnchors(a,b) {
+    if (a.length !== b.length) return true;
+    return a.some((segment,i)=>{
+      const other = b[i];
+      if (anchorFields.some(field=>segment[field] !== other[field])) return true;
+      const left = segment.sentencePairs || [], right = other.sentencePairs || [];
+      return left.length !== right.length || left.some((pair,j)=>{
+        const next = right[j];
+        return pair.index !== next.index || pair.chinese !== next.chinese ||
+          pair.english.length !== next.english.length || pair.english.some((text,k)=>text !== next.english[k]);
+      });
+    });
+  }
+  function annotationsChanged(previous, next, highlightsOnly = false) {
+    if (previous === next) return false;
+    if (previous.length !== next.length) return true;
+    return next.some((row,i)=>{
+      const old = previous[i];
+      if (row.id !== old.id || row.category !== old.category || row.quote !== old.quote) return true;
+      if (!highlightsOnly) return row.comment !== old.comment || row.updatedAt !== old.updatedAt;
+      // Only the edited row can have new sentence pairs. Comments alone never move a highlight.
+      return row.updatedAt !== old.updatedAt && differentAnchors(row.segments,old.segments);
+    });
+  }
+  // Search terms are literal. Normalize whitespace and full-width text before matching.
+  const searchText = value => normalize(value).normalize("NFKC").toLowerCase();
+  const searchTerms = value => searchText(String(value ?? "").slice(0,180)).split(" ").filter(Boolean);
+  const matchesTerms = (text, terms) => terms.every(term => text.includes(term));
   const folderTitle = value => {
     let name = normalize(value.replace(/[<>:"/\\|?*\u0000-\u001F]/g, " ")).replace(/[. ]+$/, "");
     if (/^(?:con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³])(?: *\.|$)/i.test(name)) name = "_" + name;
@@ -64,6 +100,26 @@
   };
   const sentences = (value, locale = "en") => [...new Intl.Segmenter(locale, { granularity: "sentence" }).segment(value)].map(row => normalize(row.segment)).filter(Boolean);
   const doi = value => normalize(value).replace(/^(?:https?:\/\/(?:dx\.)?doi\.org\/|doi\s*:\s*)/i, "").toLowerCase();
+  function arxivID(value) {
+    if (typeof value !== "string") return "";
+    let identifier = value.trim();
+    if (/^https?:\/\//i.test(identifier)) {
+      if (!URL.canParse(identifier)) return "";
+      const url = new URL(identifier);
+      if (url.username || url.password || url.port) return "";
+      if (url.hostname === "doi.org" || url.hostname === "dx.doi.org") identifier = url.pathname.slice(1);
+      else {
+        const route = ["arxiv.org", "www.arxiv.org", "export.arxiv.org"].includes(url.hostname)
+          ? /^\/(?:abs|html|pdf)\/(.+?)\/?$/i
+          : url.hostname === "ar5iv.labs.arxiv.org" ? /^\/html\/(.+?)\/?$/i : null;
+        const match = route?.exec(url.pathname);
+        if (!match) return "";
+        identifier = match[1].replace(/\.pdf$/i, "");
+      }
+    }
+    const match = /^(?:arxiv\s*:\s*|10\.48550\/arxiv\.)?((?:\d{2}(?:0[1-9]|1[0-2])\.\d{4,5}|[a-z][a-z0-9.-]*\/\d{7}))(?:v[1-9]\d*)?$/i.exec(identifier);
+    return match?.[1].toLowerCase() || "";
+  }
   const cleanURL = value => {
     const url = new URL(value);
     url.hash = "";
@@ -72,7 +128,12 @@
     }
     return url.href;
   };
-  const pageID = page => page.doi ? "doi:" + doi(page.doi) : "url:" + cleanURL(page.url);
+  const legacyArxivDoi = page => typeof page.legacyArxivDoi === "string" &&
+    /^10\.\d{4,9}\/\S+$/.test(page.legacyArxivDoi) && arxivID(page.url) ? page.legacyArxivDoi : "";
+  const pageID = page => {
+    const identifier = page.doi || legacyArxivDoi(page);
+    return identifier ? "doi:" + doi(identifier) : "url:" + cleanURL(page.url);
+  };
   const escape = value => String(value ?? "").replace(/[&<>"']/g, char => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[char]);
   const returnURL = annotation => {
     const url = new URL(annotation.url);
@@ -87,9 +148,9 @@
     return { managed: html.slice(0, match.index), manual: match[0].replace("（手写保留）", "") + html.slice(match.index + match[0].length), legacyHeading };
   };
   const alignedEnglish = annotation => [...new Set(annotation.segments.flatMap(segment => (segment.sentencePairs || []).flatMap(pair => pair.english)))];
-  const renderManaged = (settings, parent, annotations) => {
+  const renderManaged = (settings, parent, annotations, options = {}) => {
     const ordered = [...annotations].sort((a, b) => a.url.localeCompare(b.url) || a.segments[0].index - b.segments[0].index || a.createdAt.localeCompare(b.createdAt));
-    let html = `<h1>${escape(settings.noteTitle)}</h1><p>${escape(parent.title)}</p><p>网页摘录由研迹更新；手写内容请放在文末“${summaryTitle}”下。</p>`;
+    let html = options.header === false ? "" : `<h1>${escape(settings.noteTitle)}</h1><p>${escape(parent.title)}</p><p>网页摘录由研迹更新；手写内容请放在文末“${summaryTitle}”下。</p>`;
     for (const category of settings.categories) {
       const rows = ordered.filter(annotation => annotation.category === category.id);
       if (!rows.length) continue;
@@ -141,6 +202,7 @@
       if (typeof category.meaning !== "string" || category.meaning.length > 500) throw new Error("分类说明不能超过 500 字。");
     }
     if (!ids.has(settings.defaultCategory)) throw new Error("请选择有效的默认分类。");
+    if (![0,2,3,5].includes(settings.annotationLines)) throw Error("请选择有效的侧栏摘录行数。");
     if (!Number.isInteger(settings.quickCount) || settings.quickCount < 1 || settings.quickCount > 9) throw new Error("快捷分类数量应为 1–9。");
     if (!["both", "highlight", "underline"].includes(settings.style)) throw new Error("划线样式无效。");
     if (!settings.noteTitle?.trim() || settings.noteTitle.length > 100) throw new Error("笔记标题不能为空，且不超过 100 字。");
@@ -178,6 +240,12 @@
     for (const key of [...url.searchParams.keys()]) if (/^utm_/i.test(key) || (scopus && /^(?:sid|txGid|sessionSearchId)$/i.test(key))) url.searchParams.delete(key);
     return url.href;
   };
-  const translationScopes = { references: "enabled", recommended: "recommendedEnabled", citedBy: "citedByEnabled" };
-  globalThis.Yanji = { defaults, uiColors, paperDimensions, paperPrefix,paperStatuses,validatePaperStates,translationScopes, copyAnnotation, readingURL, settingsWithDefaults, configSettings, icon, normalize, folderTitle, sentences, alignedEnglish, validatePairs, doi, cleanURL, pageID, escape, returnURL, summaryTitle, splitNote, renderManaged, planNote, noteLimit, markdown, validateSettings, validateAnnotation };
+  const translationScopes = { title: "titleEnabled", references: "enabled", recommended: "recommendedEnabled", citedBy: "citedByEnabled" };
+  let htmlDocument;
+  function html(node,markup){
+    if(node.ownerDocument.contentType==='text/html'){node.innerHTML=markup;return;}
+    htmlDocument||=node.ownerDocument.implementation.createHTMLDocument('');
+    const template=htmlDocument.createElement('template');template.innerHTML=markup;node.replaceChildren(template.content);
+  }
+  globalThis.Yanji = { annotationsChanged, searchText, searchTerms, matchesTerms, html, defaults, uiColors, paperDimensions, paperPrefix,paperStatuses,validatePaperStates,translationScopes, copyAnnotation, readingURL, settingsWithDefaults, configSettings, icon, normalize, folderTitle, sentences, alignedEnglish, validatePairs, doi, arxivID, cleanURL, pageID, escape, returnURL, summaryTitle, splitNote, renderManaged, planNote, noteLimit, markdown, validateSettings, validateAnnotation };
 })();

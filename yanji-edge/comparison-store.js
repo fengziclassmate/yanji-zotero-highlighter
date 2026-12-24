@@ -1,0 +1,20 @@
+(() => {
+ const C=YanjiComparisonCore,area=chrome.storage.local,indexKey='comparisonIndex',prefix='comparison:',maxGroups=20,maxRows=30,maxChars=2000000;
+ const id=value=>{if(typeof value!=='string'||!/^[A-Za-z0-9-]{1,80}$/.test(value))throw Error('比较表标识无效。');return value;};
+ const name=value=>{if(typeof value!=='string'||!value.trim()||value.length>100)throw Error('比较表名称须为 1–100 个字符。');return value.trim();};
+ const now=()=>new Date().toISOString();
+ async function list(){const index=(await area.get(indexKey))[indexKey];if(!index)return{groups:[],activeId:null};if(!Array.isArray(index.groups)||index.groups.length>maxGroups)throw Error('比较表索引格式无效。');return{groups:index.groups.map(g=>({id:id(g.id),name:name(g.name),count:Number(g.count)||0,updatedAt:String(g.updatedAt||'')})),activeId:index.activeId||null};}
+ async function get(groupId){id(groupId);const group=(await area.get(prefix+groupId))[prefix+groupId];if(!group||group.id!==groupId||!Array.isArray(group.rows)||group.rows.length>maxRows)throw Error('比较表不存在或已移除。');group.columns=C.validateColumns(group.columns);return group;}
+ async function save(group,active=true){group.name=name(group.name);group.columns=C.validateColumns(group.columns);if(group.rows.length>maxRows)throw Error('一组最多比较 30 篇文献。');group.updatedAt=now();if(JSON.stringify(group).length>maxChars)throw Error('此比较表内容超过本机保存上限，请拆分为多组。');const index=await list(),summary={id:group.id,name:group.name,count:group.rows.length,updatedAt:group.updatedAt};const found=index.groups.findIndex(g=>g.id===group.id);if(found<0){if(index.groups.length>=maxGroups)throw Error('最多保留 20 组比较表。');index.groups.push(summary);}else index.groups[found]=summary;if(active)index.activeId=group.id;await area.set({[prefix+group.id]:group,[indexKey]:index});return group;}
+ async function create(value='文献比较'){return save({id:crypto.randomUUID(),name:name(value),columns:C.validateColumns(C.columns),rows:[],createdAt:now(),updatedAt:now()});}
+ async function setActive(groupId){const group=await get(groupId),index=await list();if(!index.groups.some(g=>g.id===groupId))throw Error('比较表不在当前索引中。');await area.set({[indexKey]:{...index,activeId:groupId}});return group;}
+ async function rename(groupId,value){const group=await get(groupId);group.name=name(value);return save(group);}
+ async function remove(groupId){id(groupId);const index=await list();index.groups=index.groups.filter(g=>g.id!==groupId);if(index.activeId===groupId)index.activeId=index.groups[0]?.id||null;await area.set({[indexKey]:index});await area.remove(prefix+groupId);return index;}
+ async function addItems(groupId,items){const group=await get(groupId),rows=C.fromItems(items,group.columns),existing=new Map(group.rows.map(r=>[r.key,r]));for(const row of rows){const old=existing.get(row.key);existing.set(row.key,{...row,overrides:{...(old?.overrides||{})}});}group.rows=[...existing.values()];return save(group);}
+ async function removeItem(groupId,itemKey){const group=await get(groupId);group.rows=group.rows.filter(r=>r.key!==itemKey);return save(group);}
+ function rowField(group,itemKey,field){if(typeof itemKey!=='string'||!/^[A-Z0-9]{8}$/.test(itemKey)||!group.columns.some(c=>c.id===field))throw Error('比较表文献或字段无效。');const row=group.rows.find(r=>r.key===itemKey);if(!row)throw Error('该文献已移出比较表。');return row;}
+ async function setCell(groupId,itemKey,field,value){if(typeof value!=='string'||value.length>50000)throw Error('手写比较内容超过 50000 字符。');const group=await get(groupId),row=rowField(group,itemKey,field);row.overrides={...(row.overrides||{}),[field]:value};return save(group);}
+ async function resetCell(groupId,itemKey,field){const group=await get(groupId),row=rowField(group,itemKey,field);delete row.overrides?.[field];return save(group);}
+ async function setColumns(groupId,values){const group=await get(groupId);group.columns=C.validateColumns(values);group.rows=group.rows.map(row=>C.remapRow(row,group.columns));return save(group);}
+ globalThis.YanjiComparisonStore={list,create,get,setActive,rename,remove,addItems,removeItem,setCell,resetCell,setColumns};
+})();

@@ -65,6 +65,7 @@
     "badge": true,
     "continuous": false,
     "shortcuts": false,
+    "annotationLines": 3,
     "noteTitle": "网页阅读标注",
     "autoSyncOnOpen": true,
     "toolbarExpanded": true,
@@ -73,6 +74,80 @@
     "toolbarWidth": 442,
     "toolbarHeight": 115,
     "editorWidth": 360,
-    "editorHeight": 0
+    "editorHeight": 0,
+    "paperStates": {
+      "reading": [
+        {
+          "code": "T",
+          "label": "未读"
+        },
+        {
+          "code": "L",
+          "label": "略读"
+        },
+        {
+          "code": "R",
+          "label": "精读"
+        },
+        {
+          "code": "H",
+          "label": "暂缓"
+        },
+        {
+          "code": "X",
+          "label": "排除"
+        }
+      ],
+      "importance": [
+        {
+          "code": "",
+          "label": "常规"
+        },
+        {
+          "code": "S",
+          "label": "重要"
+        },
+        {
+          "code": "SS",
+          "label": "核心"
+        },
+        {
+          "code": "SSS",
+          "label": "关键"
+        }
+      ],
+      "priority": [
+        {
+          "code": "",
+          "label": "常规"
+        },
+        {
+          "code": "P1",
+          "label": "立即阅读"
+        },
+        {
+          "code": "P2",
+          "label": "近期阅读"
+        },
+        {
+          "code": "P3",
+          "label": "备用"
+        }
+      ],
+      "publication": [
+        {
+          "code": "",
+          "label": "未发布"
+        },
+        {
+          "code": "D",
+          "label": "草稿"
+        },
+        {
+          "code": "G",
+          "label": "公众号发布"
+        }
+      ]
+    }
   }
 }

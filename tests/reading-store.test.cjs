@@ -3,6 +3,7 @@ require('../yanji-edge/shared.js');global.digest=async value=>crypto.createHash(
 function area(){const data={};return{data,getKeys:async()=>Object.keys(data),get:async keys=>Object.fromEntries([].concat(keys).filter(k=>k in data).map(k=>[k,structuredClone(data[k])])),set:async values=>Object.assign(data,structuredClone(values)),remove:async keys=>{for(const k of [].concat(keys))delete data[k]}}}
 const local=area(),session=area(),calls=[];let tabs=[];
 global.chrome={storage:{local,session},tabs:{query:async()=>tabs,update:async(id,patch)=>{calls.push({type:'update',id,patch});return{id,...patch}},create:async options=>{calls.push({type:'create',options});return{id:99}},sendMessage:async(id,message)=>{calls.push({type:'message',id,message});return{ok:true}}},windows:{update:async(id,patch)=>calls.push({type:'window',id,patch})}};
+chrome.runtime={getURL:path=>'chrome-extension://test/'+path};chrome.tabs.get=async id=>tabs.find(tab=>tab.id===id);require('../yanji-edge/pdf-document.js');
 require('../yanji-edge/reading-store.js');const R=YanjiReadingStore,Y=Yanji;
 (async()=>{
 const annotation={quote:'中文摘录',comment:'我的判断',segments:[{original:'Full unselected context.',sentencePairs:[{english:['Selected English.','Selected English.']}]}]};assert.equal(Y.copyAnnotation(annotation),'中文摘录');assert.equal(Y.copyAnnotation(annotation,true),'中文摘录\n\nSelected English.\n\n我的批注：我的判断');

@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self' file:; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>研迹 0.25.0 · 安装与第一次标注</title>
+<style>
+:root{color-scheme:light;--ink:#1c2024;--mute:#565a64;--rule:#d9d9e0;--paper:#fcfcfd;--mist:#f3f4f6;--link:#21578d;font:16px/1.75 "Segoe UI","Microsoft YaHei",sans-serif;background:var(--paper);color:var(--ink)}
+*{box-sizing:border-box}
+body{margin:0 auto;max-width:1170px;padding:0 clamp(18px,4vw,48px) 42px}
+header,nav{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+header{padding:20px 0;border-bottom:1px solid var(--rule);font-size:14px;color:var(--mute)}
+header strong{font-size:21px;color:var(--ink)}
+header a{margin-left:auto}
+a{color:var(--link);text-underline-offset:4px}
+a:focus-visible,summary:focus-visible{outline:2px solid var(--ink);outline-offset:3px}
+h1,h2,h3,p,figure{margin:0}
+h1{font-size:clamp(26px,3.5vw,38px);line-height:1.32;letter-spacing:-.03em;margin:34px 0 8px}
+h2{font-size:23px;line-height:1.45;margin-bottom:15px}
+h3{font-size:17px;margin-bottom:4px}
+p+ p,p+figure,figure+p{margin-top:14px}
+nav{margin:24px 0 32px;gap:8px 22px;font-size:14px}
+nav a{color:var(--ink)}
+article{display:grid;grid-template-columns:minmax(0,1.75fr) minmax(260px,.91fr);gap:clamp(24px,5vw,66px);align-items:start}
+article>*,main,section{min-width:0}
+section{padding:24px 0;border-top:1px solid var(--rule);scroll-margin-top:10px}
+code,kbd{font: .93em/1.7 Consolas,"Microsoft YaHei",monospace;background:var(--mist);border-radius:4px;padding:2px 5px;overflow-wrap:anywhere}
+ol{list-style:none;counter-reset:step;padding:0;margin:0}
+li{position:relative;counter-increment:step;padding-left:42px}
+li+li{margin-top:20px}
+li::before{content:counter(step);position:absolute;top:0;left:0;background:var(--ink);color:white;width:28px;line-height:28px;text-align:center;font-size:14px;border-radius:50%;font-weight:600}
+img{display:block;max-width:100%;height:auto}
+figure img{border:1px solid var(--rule);border-radius:7px}
+figcaption,footer,.hint{color:var(--mute);font-size:14px}
+figcaption{margin-top:6px}
+.hint{border-left:3px solid #ffd400;padding:4px 16px;margin-top:20px}
+details{border-top:1px solid var(--rule);padding:12px 0}
+summary{cursor:pointer;font-weight:600}
+details[open] summary{margin-bottom:12px}
+.pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin-top:16px}
+footer{padding-top:16px;border-top:1px solid var(--rule)}
+@media(max-width:750px){article{display:block}article>figure{max-width:340px;margin:0 auto 20px}header a{margin-left:0}h1{margin-top:22px}nav{margin:18px 0}li{padding-left:37px}.pair{grid-template-columns:1fr}}
+@media print{header a,nav{display:none}body{padding:0;font-size:11pt}article{grid-template-columns:1.65fr 1fr;gap:24px}figure,li{break-inside:avoid}}
+</style>
+</head>
+<body>
+<header><img src="../yanji-edge/icons/32.png" width="24" height="24" alt=""><strong>研迹</strong><span>Edge 0.25.0 · Zotero 配套 0.11.0</span><a href="https://github.com/fengziclassmate/yanji-zotero-highlighter">项目首页与更新</a></header>
+<h1>从第一条标注开始</h1>
+<p>先完整解压安装包。只做网页摘录，完成第 1 步即可。想把摘录写进 Zotero 10，继续第 2 步。</p>
+<nav aria-label="安装指南"><a href="#install">安装</a><a href="#first">第一次标注</a><a href="#use">功能设置</a><a href="#help">排查问题</a><a href="#move">升级与分享</a></nav>
+<article>
+<main>
+<section id="install">
+<h2>安装到自己的电脑</h2>
+<ol>
+<li><h3>加载 Edge 扩展</h3><p>在 Edge 地址栏输入 <code>edge://extensions/</code>，按回车。打开<strong>开发人员模式</strong>，点击<strong>加载解压缩的扩展</strong>，选择 <code>yanji-edge</code> 文件夹。打开这个文件夹应直接看到 <code>manifest.json</code>。</p><p>把研迹固定到工具栏，刷新已经打开的论文页。请保留这个安装目录。</p></li>
+<li><h3>连接 Zotero 10</h3><p>在 Zotero 的<strong>设置 → 高级</strong>中勾选“允许此计算机上的其他应用程序与 Zotero 通信”。保持 Zotero 运行。点击侧栏 Zotero 右侧的刷新图标，按提示允许访问本机 <code>127.0.0.1</code>。</p></li>
+<li><h3>按需安装配套插件</h3><p>保存 PDF、写入原生高亮、编辑条目、模板笔记和文献比较需要这一步。打开 Zotero 的<strong>工具 → 插件</strong>，把 <code>yanji-zotero-0.11.0.xpi</code> 拖入窗口安装。请保留 XPI 原文件格式。</p></li>
+</ol>
+<p class="hint">已有默认九色。需要统一课题组设置时，打开研迹<strong>偏好设置 → 配置与备份 → 导入配置</strong>，选择 <code>config/课题组配置.json</code>。每人单独选择文献库目录并授权。</p>
+</section>
+<section id="first">
+<h2>确认两次更新都写入同一份笔记</h2>
+<p>在 Zotero 的“我的文库”中选一篇有 DOI 的论文，打开对应的网页正文。选中一句原文或译文，点一个颜色分类。</p>
+<figure><img src="ux-025-toolbar.png" alt="网页中选中一句中文译文，划词浮窗提供九种颜色"><figcaption>直接选分类，或点击气泡添加批注。</figcaption></figure>
+<p>确认关联文献正确，点击<strong>更新笔记</strong>。首次写入时，在 Zotero 弹窗中允许研迹写入。再选一句、再更新一次，检查该文献下的原笔记是否包含两条摘录。</p>
+<p>未入库时可以先标注。等 PDF 识别出带 DOI 的上级文献，再次打开网页或更新笔记。匹配不唯一时手动选择。</p>
+</section>
+<section id="use">
+<h2>按自己的阅读习惯设置</h2>
+<details open><summary>颜色、行数、划线样式和浮窗</summary><p>点击侧栏右上角的设置图标。颜色可改名称、含义和排序。阅读与浮窗分区提供 2 行、3 行、5 行或全文显示。按 <kbd>Ctrl + S</kbd> 保存当前设置。</p>
+<figure><img src="ux-025-preferences.png" alt="阅读与浮窗选项和预览"></figure></details>
+<details><summary>搜索与批注、PDF 保存和补充材料</summary>
+<p>用放大镜搜索摘录、批注和已确认的句对，用气泡只看有批注的条目。按 <kbd>Ctrl + Enter</kbd> 保存批注。</p>
+<p>首次点击<strong>保存 PDF</strong>，先选择本机文献库根目录。检查目录与日期，录用日期的文件名带 <code>a</code>。已锁定的日期需要手动切换。可勾选识别到的补充材料。下载后自动入库为可选功能。</p>
+<div class="pair"><figure><img src="ux-025-edit.png" loading="lazy" alt="搜索和编辑分类及批注"></figure><figure><img src="ux-025-save-pdf.png" loading="lazy" alt="保存窗口和接收日切换"></figure></div></details>
+<details><summary>标题翻译、沉浸式阅读和英文句对</summary>
+<p>在翻译分区选择提供商，按需勾选本文标题、参考文献、推荐文章或 Cited by。测试成功后再点保存。勾选后相应标题会发给所选服务，费用以提供商为准。</p>
+<figure><img src="ux-025-translation.png" loading="lazy" alt="四类标题的翻译设置"></figure>
+<p>正文可用沉浸式翻译。研迹 PDF 阅读器的“沉浸式阅读”会生成本地阅读页，需分别允许研迹和沉浸式翻译访问文件 URL。中文高亮先点“对齐”核对英文，再用“PDF 标注”定位并写入 Zotero 里的 PDF 附件。</p></details>
+<details><summary>专注计时、模板与文献比较</summary>
+<p>从侧栏上方启动专注计时，默认 25 分钟。选择比较组并加入 Zotero 文献后，可按笔记章节对照方法和结果，补写内容留在比较表里，可导出 CSV 或 Markdown。按模板创建笔记另需 Better Notes 的 <code>[item]</code> 模板。</p>
+<figure><img src="ux-025-comparison.png" loading="lazy" alt="三篇文献的比较表"></figure>
+<figure><img src="ux-025-focus.png" loading="lazy" alt="专注计时"></figure></details>
+</section>
+<section id="help"><h2>遇到问题时</h2>
+<details><summary>选中文本没有浮窗</summary><p>刷新论文正文页，检查站点访问权限。内置 PDF 页请从侧栏进入研迹阅读器。普通网页无需开启文件 URL 访问。</p></details>
+<details><summary>Zotero 未连接或找不到文献</summary><p>检查 Zotero 是否正在运行、本机通信是否启用，再检查 Edge 的本机访问权限。核对 DOI 是否在上级文献中。可展开“手动关联 / 更换文献”。</p></details>
+<details><summary>文件下载失败或日期不对</summary><p>先在出版方网站完成登录或验证，再打开保存窗口重试。点击日期旁的信息按钮可以核对来源。若系统无法直接保存，可选“选择已下载 PDF”归档已有文件。</p></details>
+</section>
+<section id="privacy"><h2>权限与数据</h2><p>网页划词需要访问页面内容，翻译标题会把标题发给所选服务。打开 PDF 或保存文件时可能需要相应网站和下载权限。Windows 上部分站点需要研迹通过随包的 PowerShell 助手操作 Edge 阅读器的保存控件。专注提醒和本地文件访问按需开启。</p></section>
+<section id="move"><h2>升级与分享</h2>
+<p>升级前保存未提交的批注并导出个人备份。沿用原来的扩展目录，复制新版文件后在 Edge 扩展管理页重新加载，再刷新文章。不要先卸载。</p>
+<p class="hint">给同门发送原始安装 ZIP 即可。请勿分享个人备份、授权、翻译密钥或包含私人内容的本地阅读页。</p>
+</section>
+</main>
+<figure><img src="ux-025-sidebar.png" alt="研迹 0.25.0 侧栏，可看到更新笔记、PDF 标注、保存 PDF 和九色分类"><figcaption>研迹侧栏 · 页面使用模拟文献和演示目录</figcaption></figure>
+</article>
+<footer>本页可离线阅读。联网后可访问 <a href="https://github.com/fengziclassmate/yanji-zotero-highlighter/blob/main/docs/GUIDE.md">详细指南</a> 或 <a href="https://github.com/fengziclassmate/yanji-zotero-highlighter/issues">反馈问题</a>。</footer>
+</body>
+</html>

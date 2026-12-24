@@ -9,6 +9,11 @@ require('../yanji-edge/reference-service.js');
 const R=YanjiReferencesService;
 (async()=>{
  assert.equal((await R.config()).enabled,false);
+ const stateBeforeTest=structuredClone(storage);
+ assert.equal(await R.testConfig({enabled:false,provider:'google',credentials:{}}),'谷歌示例译文');
+ assert.deepEqual(storage,stateBeforeTest,'Testing a draft provider must not change credentials, active scopes or the cache');
+ await assert.rejects(R.testConfig({enabled:true,provider:'niutrans',credentials:{}}),/API Key/);
+ assert.deepEqual(storage,stateBeforeTest);
  assert.equal((await R.config()).recommendedEnabled,false);assert.equal((await R.config()).citedByEnabled,false);
  for(const provider of Object.keys(R.providers)){
   await R.save({enabled:true,provider,credentials:{niutrans:{key:'test-niu'},googlecloud:{key:'test-google'},azure:{key:'test-azure',region:'eastasia'}}});

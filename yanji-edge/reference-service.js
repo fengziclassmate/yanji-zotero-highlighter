@@ -9,10 +9,10 @@
   };
   let queue = Promise.resolve(), lastRequest = 0;
   const flights = new Map(), controllers = new Map();
-  const config = async () => ({ enabled: false, recommendedEnabled: false, citedByEnabled: false, provider: "niutrans", credentials: {}, ...(await chrome.storage.local.get("referenceTranslation")).referenceTranslation });
-  const state = value => ({ enabled: value.enabled, recommendedEnabled: value.recommendedEnabled, citedByEnabled: value.citedByEnabled, provider: value.provider, name: providers[value.provider].name, origin: providers[value.provider].origin, configured: ["google", "edge"].includes(value.provider) || !!value.credentials[value.provider]?.key });
+  const config = async () => ({ titleEnabled: false, enabled: false, recommendedEnabled: false, citedByEnabled: false, provider: "niutrans", credentials: {}, ...(await chrome.storage.local.get("referenceTranslation")).referenceTranslation });
+  const state = value => ({ titleEnabled: value.titleEnabled || false, enabled: value.enabled, recommendedEnabled: value.recommendedEnabled, citedByEnabled: value.citedByEnabled, provider: value.provider, name: providers[value.provider].name, origin: providers[value.provider].origin, configured: ["google", "edge"].includes(value.provider) || !!value.credentials[value.provider]?.key });
   function validate(value) {
-    if (!value || typeof value.enabled !== "boolean" || !providers[value.provider]) throw Error("翻译设置无效。");
+    if (!value || typeof value.enabled !== "boolean" || !Object.hasOwn(providers,value.provider)) throw Error("翻译设置无效。");
     const credentials = {};
     for (const id of ["niutrans", "googlecloud", "azure"]) {
       const row = value.credentials?.[id];
@@ -20,8 +20,8 @@
       if (typeof row.key !== "string" || row.key.length > 2048 || (row.region && !/^[a-z0-9-]{1,60}$/.test(row.region))) throw Error("API Key 或区域格式无效。");
       credentials[id] = { key: row.key.trim(), ...(id === "azure" ? { region: row.region === "global" ? "" : row.region || "" } : {}) };
     }
-    for (const field of ["recommendedEnabled", "citedByEnabled"]) if (value[field] !== undefined && typeof value[field] !== "boolean") throw Error("翻译开关无效。");
-    return { enabled: value.enabled, recommendedEnabled: value.recommendedEnabled ?? false, citedByEnabled: value.citedByEnabled ?? false, provider: value.provider, credentials };
+    for (const field of ["titleEnabled", "recommendedEnabled", "citedByEnabled"]) if (value[field] !== undefined && typeof value[field] !== "boolean") throw Error("翻译开关无效。");
+    return { titleEnabled: value.titleEnabled ?? false, enabled: value.enabled, recommendedEnabled: value.recommendedEnabled ?? false, citedByEnabled: value.citedByEnabled ?? false, provider: value.provider, credentials };
   }
   async function save(value) {
     const next = validate(value);
@@ -74,6 +74,12 @@
       return translated.trim();
     } finally { controllers.delete(controller); }
   }
+  // A draft service test must not change the running provider, abort translations or populate the cache.
+  async function testConfig(draft) {
+    const value = validate(draft);
+    await requireService(value);
+    return request(value,"Reference title translation for academic reading","references",true);
+  }
   async function translate(text, test = false, area = "references") {
     if (!Object.hasOwn(Y.translationScopes, area)) throw Error("翻译类别无效。");
     if (typeof text !== "string" || !text.trim() || text.length > 2000) throw Error("文献标题须为 1–2000 个字符。");
@@ -109,5 +115,5 @@
     flights.set(flightKey, task);
     return task;
   }
-  globalThis.YanjiReferencesService = { providers, config, state, save, translate, requireService };
+  globalThis.YanjiReferencesService = { providers, config, state, save, translate, testConfig, requireService };
 })();

@@ -1,0 +1,20 @@
+{
+  "name": "yanji-development",
+  "version": "0.25.0",
+  "private": true,
+  "scripts": {
+    "test": "node scripts/check-core.cjs",
+    "test:sage": "node tests/sage-reader.test.cjs",
+    "test:references": "node tests/references-ui.test.cjs",
+    "pack": "python scripts/package.py",
+    "test:sage:full": "node tests/sage-full.test.cjs",
+    "test:sage:dates": "node tests/sage-save-dates.test.cjs",
+    "test:springer": "node tests/springer.test.cjs",
+    "test:title": "node tests/article-title.test.cjs",
+    "test:pdf-reader": "node tests/pdf-reader-ui.test.cjs",
+    "test:acm": "node tests/acm.test.cjs"
+  },
+  "devDependencies": {
+    "playwright": "1.62.1"
+  }
+}

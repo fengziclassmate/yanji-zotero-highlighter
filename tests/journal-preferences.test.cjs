@@ -1,0 +1,25 @@
+const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict'),{webcrypto}=require('node:crypto');
+(async()=>{let storage={},calls=0;const scope={chrome:{storage:{local:{get:async()=>storage,set:async v=>Object.assign(storage,v)}}},crypto:webcrypto};vm.runInNewContext(fs.readFileSync('yanji-edge/journal-preferences.js','utf8'),scope);const J=scope.YanjiJournals;
+ const row={id:'apg',journal:'Applied Geography',aliases:['Appl. Geogr.'],abbreviation:'APG',folder:'0-Elsevier/APG',verified:true,enabled:true,manual:true,kind:'research'};
+ let state=await J.save({version:1,root:'D:\\PaperLib',folders:['','0-Elsevier','0-Elsevier/AG','0-Elsevier/APG'],rows:[row]});const info={root:'D:\\PaperLib',folders:state.folders,folder:'0-Elsevier/AG',abbreviation:'AG'};
+ let applied=J.apply(state,{journal:'Applied Geography',articleKind:'research'},info);assert.equal(applied.folder,row.folder);assert.equal(applied.abbreviation,'APG');assert.equal(applied.journalPreference.previousFolder,info.folder);assert.equal(info.folder,'0-Elsevier/AG');assert.equal(J.apply(state,{journal:'Appl. Geogr.'},info).folder,row.folder);
+ assert.equal(J.apply(state,{journal:'A legacy journal spelling'},{...info,folder:'0-Elsevier/APG',abbreviation:'old'}).abbreviation,'APG','An existing matching directory also honors the preferred symbol');
+ const unknown={...info,folder:'0-Elsevier/NJ',newFolder:'0-Elsevier/NJ'};assert.equal(J.apply(state,{journal:'Brand New Journal'},unknown).newFolder,unknown.newFolder,'Unconfigured journals keep native automatic creation');
+ applied=J.apply(state,{journal:row.journal,articleKind:'review'},{...info,folder:'0-Survey'});assert.equal(applied.folder,'0-Survey');assert.equal(applied.abbreviation,'APG');
+ const portable=J.portable(state);assert.ok(!('root'in portable)&&!('folders'in portable));await J.merge({root:state.root,folders:state.folders,rows:[{...row,abbreviation:'AG',verified:false,manual:false},{id:'rs',folder:'0-MDPI/RS',journal:'Remote Sensing',abbreviation:'RS'}]});state=await J.get();assert.equal(state.rows.find(r=>r.id==='apg').abbreviation,'APG','Catalog refresh preserves confirmed/manual edits');assert.equal(state.rows.length,2);
+ assert.throws(()=>J.validate({...state,rows:[{...row,folder:'../escape'}]}),/目录/);assert.throws(()=>J.validate({...state,rows:[{...row,abbreviation:'bad/name'}]}),/简称/);assert.throws(()=>J.validate({...state,rows:[{...row,aliases:'wrong'}]}),/别名/);assert.throws(()=>J.validate({...state,rows:[row,{...row,id:'other',folder:'0-Elsevier/AG'}]}),/冲突/);
+ const conflict=J.apply({...state,rows:[{...row,verified:false,manual:false},{...row,id:'other',folder:'0-Elsevier/AG',verified:false,manual:false}]},{journal:row.journal},info);assert.equal(conflict.preferenceConflict,true);assert.equal(conflict.folder,null);
+
+ const proceedings={itemType:'conferencePaper',conferenceCode:'AAMAS2025',journal:'AAMAS 2025: Proceedings'};
+ const yearFolder={...info,folder:'0-Confs/AAMAS/2025',abbreviation:'AAMAS2025'};
+ const oldConferenceRow={...row,journal:proceedings.journal,folder:'0-Confs/AAMAS2026',abbreviation:'AAMAS2026'};
+ const legacy={...state,rows:[oldConferenceRow]};
+ applied=J.apply(legacy,proceedings,{...yearFolder,folders:[...info.folders,oldConferenceRow.folder,yearFolder.folder]});
+ assert.equal(applied.folder,yearFolder.folder);
+ assert.equal(applied.abbreviation,'AAMAS2025');
+ assert.equal(J.apply(legacy,{...proceedings,conferenceCode:'',abbreviation:'AAMAS'},{...yearFolder,folder:null}).folder,null);
+ const annual={...info,folder:'0-Confs/CIKM/2025',conferenceEditionFolder:'0-Confs/CIKM/2025',abbreviation:'CIKM2025'};
+ const oldCIKM={...row,journal:'CIKM 2025: Proceedings',folder:'0-Confs/CIKM2025',abbreviation:'CIKM'};
+ assert.equal(J.apply({...state,rows:[oldCIKM]},{journal:oldCIKM.journal,itemType:'conferencePaper'},annual).folder,annual.folder);
+ await J.importConfig(portable);assert.equal((await J.get()).root,'D:\\PaperLib');assert.equal((await J.get()).rows.length,1);assert.ok((await J.get()).revision);console.log('PASS journal preferences: APG priority, aliases, unknown creation, classification, scan merge, validation, ambiguity and portable configuration');
+})().catch(e=>{console.error(e);process.exitCode=1});

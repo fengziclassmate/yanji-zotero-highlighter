@@ -19,7 +19,7 @@ dialog{border:.5px solid var(--control-line);border-radius:10px;width:680px;max-
 .comment{overflow-wrap:anywhere}
 
 /* PDF download keeps naming and placement together in one compact dialog. */
-#download-dialog{width:min(460px,calc(100vw - 24px));padding:14px;max-height:calc(100dvh - 24px)}
+
 #download-form{margin:0} .download-fields{display:grid;gap:10px;margin:12px 0}
 .download-fields .field{min-width:0;margin:0;gap:4px}.download-fields label{font-size:12px}
 .download-fields input,.download-fields select,.download-fields textarea{width:100%;min-width:0;font-size:14px}
@@ -34,3 +34,34 @@ dialog{border:.5px solid var(--control-line);border-radius:10px;width:680px;max-
 #download-dialog .dialog-actions{align-items:center;gap:10px;position:sticky;bottom:-14px;background:var(--bg);margin-bottom:0;padding-bottom:12px}
 #download-save{flex:none}#download-status{margin:0;flex:1;font-size:12px}
 .paper-state-settings{margin-top:24px;padding-top:16px;border-top:.5px solid var(--line)}.paper-state-settings>summary{min-height:32px;font-size:14px;line-height:1.6;padding:5px 0}.paper-state-settings textarea{font:14px/1.6 "Segoe UI","Microsoft YaHei",sans-serif;min-height:150px}
+
+.journal-tools{display:grid;grid-template-columns:minmax(180px,1fr) 130px 160px;gap:12px;margin:16px 0}.journal-table{width:100%;border-collapse:collapse;table-layout:fixed}.journal-table th{text-align:left;font-size:12px;color:var(--muted);font-weight:500;padding:8px}.journal-table th:nth-child(1){width:34%}.journal-table th:nth-child(2){width:12%}.journal-table th:nth-child(3){width:35%}.journal-table td{border-top:.5px solid var(--line);padding:12px 8px;vertical-align:top}.journal-table input:not([type=checkbox]),.journal-table select{width:100%;min-width:0}.journal-table .journal-checks{display:flex;flex-wrap:wrap;gap:6px}.journal-checks .check{font-size:12px}.journal-checks .icon{margin-left:auto}.journal-hint{display:block;font-size:12px;color:var(--muted);margin-top:4px}.journal-row-error{display:block;margin-top:4px}.journal-row-error:empty{display:none}.journal-disabled input:not(:focus),.journal-disabled select{color:var(--muted)}.journal-help{font-size:12px}.journal-table-wrap{min-width:0}#journals-tab>.savebar{gap:12px;flex-wrap:wrap}.journal-table th:last-child{width:19%}
+@media(max-width:850px){.journal-tools{grid-template-columns:1fr 1fr}.journal-tools input{grid-column:1/-1}.journal-table thead{display:none}.journal-table,.journal-table tbody{display:block}.journal-table tr{display:grid;grid-template-columns:100px minmax(0,1fr);border-top:.5px solid var(--line);padding:12px 0;gap:8px}.journal-table td{display:block;border:0;padding:0;min-width:0}.journal-table td:first-child{grid-column:1/-1}.journal-table td::before{content:attr(data-label);display:block;font-size:12px;color:var(--muted);margin-bottom:4px}.journal-table td.journal-checks{display:flex;grid-column:1/-1;align-items:center}.journal-table td.journal-checks::before{display:none}.journal-table .journal-checks .check{margin-right:12px}}
+
+#journals-tab>.savebar{position:sticky;bottom:0;z-index:12;background:var(--bg);padding:12px 0;border-top:.5px solid var(--line)}
+
+/* Keyboard and high-contrast affordances are independent of visual density. */
+:root { --ring:var(--text); }
+:is(button,input,select,textarea,summary,a,label[role=button]):focus-visible {
+  outline:2px solid var(--ring);
+  outline-offset:1px;
+}
+.sr-only {
+  position:absolute;
+  width:1px; height:1px;
+  overflow:hidden;
+  clip-path:inset(50%);
+  white-space:nowrap;
+}
+input[aria-invalid=true], textarea[aria-invalid=true], select[aria-invalid=true] { border-color:var(--error); }
+@media (forced-colors:active) {
+  button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible,
+  summary:focus-visible, a:focus-visible, label[role=button]:focus-visible {outline-color:Highlight}
+  button:is([aria-pressed=true],[aria-current=page]), .editor-swatch:has(:checked) {
+    outline:2px solid Highlight; outline-offset:-2px; text-decoration:underline;
+  }
+  .swatch { forced-color-adjust:none; border:1px solid currentColor; }
+}
+@media (prefers-reduced-motion:reduce) {
+  *,*::before,*::after { animation-duration:0s !important; transition-duration:0s !important; }
+}

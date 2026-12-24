@@ -3,9 +3,9 @@
     "yanji-pdf@fengziclassmate": {
       "updates": [
         {
-          "version": "0.5.1",
-          "update_link": "https://github.com/fengziclassmate/yanji-zotero-highlighter/raw/refs/heads/main/dist/yanji-zotero-0.5.1.xpi",
-          "update_hash": "sha256:b651143afebda4f5c4af24398bf30bfd19488e474c19b9088947facdd6ea0cad",
+          "version": "0.11.0",
+          "update_link": "https://github.com/fengziclassmate/yanji-zotero-highlighter/raw/refs/heads/main/dist/yanji-zotero-0.11.0.xpi",
+          "update_hash": "sha256:41fc4138ddc0ad698f7d524ab7faaa011d0eb78c276b3b4bcd3820226c62e9bf",
           "applications": {
             "zotero": {
               "strict_min_version": "10.0",

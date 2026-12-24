@@ -1,0 +1,100 @@
+const {chromium}=require('playwright');
+const assert=require('node:assert/strict');
+const {workspace}=require('./helpers/workspace.cjs');
+workspace(chromium,async ({options,worker})=>{
+  await worker.evaluate(async()=>{
+    const rows=Array.from({length:45},(_,i)=>({id:'journal-'+i,journal:'Urban Research '+i,aliases:[],abbreviation:'U'+i,folder:'publisher/U'+i,publisher:'publisher',kind:'research',enabled:true,verified:false}));
+    await chrome.storage.local.set({journalPreferences:{root:'D:\\TestLibrary',rows,folders:rows.map(r=>r.folder),version:1,revision:'initial'}});
+  });
+  const p=await options();
+  const tab=async name=>{
+    await p.locator('[data-tab="'+name+'-tab"]').click();
+    await p.locator('#'+name+'-tab').waitFor({state:'visible'});
+  };
+  const save=()=>p.keyboard.press('Control+s');
+  const name=p.locator('#categories .name').first();
+  await name.fill('观点');
+  await tab('reading');
+  assert.equal(await p.locator('#defaultCategory option:checked').textContent(),'观点');
+  assert.equal(await p.locator('#toolbar-sample > span').count(),9);
+  await p.locator('#toolbarExpanded').uncheck();
+  await p.locator('#quickCount').selectOption("2");
+  assert.equal(await p.locator('#toolbar-sample > span').count(),2);
+  assert.equal(await p.locator('[data-dirty]').count(),2);
+  assert.equal(await p.locator('#annotationLines').inputValue(),'3');
+  await p.locator('#annotationLines').selectOption('5');
+  await p.locator('#toolbarWidth').fill('123');
+  await tab('zotero');
+  await save();
+  await p.waitForFunction(()=>document.activeElement?.id==='toolbarWidth'&&!document.getElementById('reading-tab').hidden);
+  await p.locator('#toolbarWidth').fill('380');
+  await save();
+  await p.waitForFunction(()=>document.getElementById('save-status').textContent==='已保存');
+  assert.equal(await p.locator('[data-dirty]').count(),0);
+  assert.equal(await worker.evaluate(async()=>(await getSettings()).toolbarWidth),380);
+  assert.equal(await worker.evaluate(async()=>(await getSettings()).annotationLines),5);
+  await tab('categories');
+  await name.fill('临时修改');
+  await p.locator('#settings-revert').click();
+  await p.waitForFunction(()=>document.querySelector('#categories .name').value==='观点');
+  await p.keyboard.press('Control+=');
+  await p.waitForFunction(()=>document.documentElement.style.zoom==='110%');
+  await p.waitForTimeout(250);
+  assert.equal(await worker.evaluate(async()=>(await chrome.storage.local.get('uiZoom:options'))['uiZoom:options']),110);
+  await p.locator('#view-zoom').click();
+  await tab('journals');
+  await p.locator('#journal-rows input').first().waitFor();
+  await p.locator('#journal-next').click();
+  await p.locator('[data-field="abbreviation"]').first().fill('bad/name');
+  await p.locator('#journal-next').click();await save();
+  await p.waitForFunction(()=>document.activeElement.value==='bad/name');
+  await p.locator('[data-field="abbreviation"]').first().fill('GOOD');
+  await p.locator('[data-delete]').first().click();
+  await p.locator('#journal-undo').click();
+  await p.locator('#journal-save').click();
+  await p.waitForFunction(()=>document.getElementById('journal-status').textContent.startsWith('已保存'));
+  assert.deepEqual(await worker.evaluate(async()=>{const j=await YanjiJournals.get();return [j.rows.length,j.rows[20].abbreviation]}),[45,'GOOD']);
+  await p.locator('#journal-add').click();
+  assert.equal(await p.evaluate(()=>document.activeElement.dataset.field),'names');
+  await p.locator('#journal-reset').click();
+  await p.waitForFunction(()=>document.querySelector('#journal-reset').hidden);
+  await tab('translation');
+  await p.evaluate(()=>{chrome.permissions.request=async()=>true;});
+  await worker.evaluate(()=>{
+    chrome.permissions.contains=async()=>true;
+    self.fetch=async()=>Response.json([[['测试译文','Reference title']]]);
+  });
+  const old=await worker.evaluate(()=>YanjiReferencesService.config());
+  await p.locator('#translation-provider').selectOption('google');
+  await p.locator('#translation-title').check();
+  await p.locator('#translation-citedBy').check();
+  await p.locator('#translation-test').click();
+  await p.waitForFunction(()=>document.getElementById('translation-status').textContent.includes('测试译文'));
+  assert.deepEqual(await worker.evaluate(()=>YanjiReferencesService.config()),old);
+  await save();
+  await p.waitForFunction(()=>document.getElementById('translation-status').textContent==='已保存');
+  const saved=await worker.evaluate(()=>YanjiReferencesService.config());
+  assert.equal(saved.titleEnabled,true);
+  assert.equal(saved.citedByEnabled,true);
+  assert.equal(saved.enabled,false);
+  await tab('categories');
+  const failures=[];
+  for (const [width,height,zoom] of [[1440,900,100],[1024,740,110],[760,640,100],[480,720,110],[420,700,150],[380,760,200]]) {
+    await worker.evaluate(zoom=>chrome.storage.local.set({'uiZoom:options':zoom}),zoom);
+    await p.setViewportSize({width,height});await p.reload();
+    await p.waitForFunction(zoom=>document.getElementById('view-zoom').textContent===zoom+'%'&&document.querySelector('#categories .name'),zoom);
+    for (const name of ['categories','reading','zotero','journals','translation','sharing']) {
+      await tab(name);
+      if(name==='journals')await p.locator('#journal-rows input').first().waitFor();
+      if(name==='zotero')await p.locator('.paper-state-settings').evaluate(el=>el.open=true);
+      const overflow=await p.evaluate(()=>{
+        const nodes=[document.documentElement,document.querySelector('.options-shell'),document.querySelector('.settings-tabs'),document.querySelector('.tab-panel:not([hidden])')];
+        return nodes.filter(n=>n.scrollWidth>n.clientWidth+2).map(n=>n.id||n.className||n.tagName);
+      });
+      if(overflow.length) failures.push({width,zoom,name,overflow});
+    }
+    await tab('categories');
+  }
+  assert.deepEqual(failures,[]);
+  console.log('PASS preferences: hidden field validation, dirty indicators, quick save/revert, live toolbar, journal fixes, temporary translation test and 36 layout cases');
+}).catch(error=>{console.error(error);process.exitCode=1;});

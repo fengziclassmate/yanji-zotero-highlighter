@@ -1,9 +1,10 @@
 (() => {
+  if(globalThis.YanjiSage?.skip||globalThis.YanjiSage?.wrapper)return;
   if (globalThis.YanjiReading) return;
   const Y = Yanji, A = YanjiAnchor, instance = crypto.randomUUID(), buttons = new Map();
   let meta, info, contextPromise, scanTimer, pointTimer, lastSavedY = -1, interacted = false;
   const send = async message => {
-    const result = await chrome.runtime.sendMessage(message);
+    const result = await chrome.runtime.sendMessage(globalThis.YanjiReader?{...message,readerTabId:YanjiReader.tabId}:message);
     if (!result.ok) throw Error(result.error);
     return result.data;
   };
@@ -46,7 +47,7 @@
     YanjiPage.notice(block ? "已返回阅读段落" : "已返回接近上次的位置");
     return { paragraph: !!block };
   }
-  const isArticle = () => (YanjiPage.hasAnnotations() || !!document.querySelector('meta[name="citation_title" i],meta[name="citation_doi" i],meta[name="dc.identifier.doi" i]')) && !((location.hostname === "scopus.com" || location.hostname.endsWith(".scopus.com")) && /^\/(?:results|pages\/results)(?:\/|$)/.test(location.pathname));
+  const isArticle = () => (globalThis.YanjiSage?.frame || YanjiPage.hasAnnotations() || !!document.querySelector('meta[name="citation_title" i],meta[name="citation_doi" i],meta[name="dc.identifier.doi" i]')) && !((location.hostname === "scopus.com" || location.hostname.endsWith(".scopus.com")) && /^\/(?:results|pages\/results)(?:\/|$)/.test(location.pathname));
   async function savePosition() {
     if (!interacted || !isArticle() || !meta || Math.abs(scrollY-lastSavedY)<80 || scrollY<100 || Y.pageID(YanjiPage.metadata()) !== Y.pageID(meta)) return;
     const point = snapshot();
@@ -65,12 +66,12 @@
     if (document.hidden) return;
     const nextMeta = YanjiPage.metadata();
     if (!meta || Y.pageID(nextMeta) !== Y.pageID(meta)) { interacted=false;lastSavedY=-1;contextPromise=refreshContext(); }
-    const targets = YanjiReferences.collectBookmarkTitles(), added = [];
+    const targets = (globalThis.YanjiReader?new Map():YanjiReferences.collectBookmarkTitles()), added = [];
     for (const [entry, record] of buttons) if (!entry.isConnected || !record.button.isConnected || targets.get(entry)?.title !== record.title) { record.button.remove(); buttons.delete(entry); }
     for (const [entry, target] of targets) {
       if (buttons.has(entry) || (!target.url && !entry.matches("a[href]"))) continue;
       const url = Y.readingURL(target.url || entry.href), mount = target.mount || entry.parentElement;
-      const button = document.createElement("button");button.type="button";button.dataset.yanjiSave="";button.innerHTML=Y.icon("bookmark");button.disabled=true;
+      const button = document.createElement("button");button.type="button";button.dataset.yanjiSave="";Y.html(button,Y.icon("bookmark"));button.disabled=true;
       button.addEventListener("pointerup",event=>event.stopPropagation());
       const record={button,url,title:target.title,saved:false};setSaved(record,false);
       button.onclick=async event=>{
@@ -104,6 +105,7 @@
     send({type:"READ_TRAIL",meta:YanjiPage.metadata(),href:link.href,point:snapshot()}).catch(error=>console.error("研迹来源",error));
   },true);
   chrome.runtime.onMessage.addListener((message,sender,respond)=>{
+    if(message.targetReaderTab!==undefined&&message.targetReaderTab!==globalThis.YanjiReader?.tabId)return;
     if(!["READ_RESUME","READ_RESTORE"].includes(message.type))return;
     (contextPromise||Promise.resolve()).then(()=>restore(message.type==="READ_RESTORE"?message.point:info?.resume)).then(data=>respond({ok:true,data}),error=>respond({ok:false,error:error.message}));return true;
   });

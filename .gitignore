@@ -5,5 +5,12 @@ node_modules/
 Thumbs.db
 *.log
 *.zip
+!/dist/yanji-[0-9]*.zip
 *完整备份*.json
 *个人备份*.json
+
+# Local handoff, historical profiles and private diagnostics
+/archive/
+/work/
+/HANDOFF.md
+/dist/dev/

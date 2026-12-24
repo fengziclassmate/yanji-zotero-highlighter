@@ -1,0 +1,28 @@
+const assert=require('node:assert/strict'),fs=require('node:fs'),{chromium}=require('playwright');
+(async()=>{const browser=await chromium.launch({channel:'msedge',headless:true});try{const p=await browser.newPage();await p.route('**/*',r=>r.abort());
+ const meta='<meta name="citation_title" content="OpenReview fixture"><meta name="citation_online_date" content="2026/06/06"><meta name="citation_journal_title" content="Transactions on Machine Learning Research">';
+ const header='<div class="forum-meta"><span class="date item">Published: 22 Oct 2026, Last Modified: 29 Oct 2026</span></div>';
+ const note=(id,invitation,created,value,label='Recommendation')=>`<div class="note" data-id="${id}"><div class="heading"><h4>${invitation} by Editor</h4></div><div class="subheading"><span class="invitation highlight">${invitation}</span><span class="created-date">${created}</span></div><div class="note-content"><div><strong class="note-content-field">${label}:</strong><span class="note-content-value">${value}</span></div></div></div>`;
+ const accept=note('DECISION_A','Decision','04 Oct 2026, 16:18 (modified: 13 Oct 2026, 21:00)','Accept as is');
+ async function read(body){await p.setContent('<base href="https://openreview.net/forum?id=NOTE_TEST">'+body);await p.evaluate(()=>Object.defineProperty(document,'URL',{value:'https://openreview.net/forum?id=NOTE_TEST',configurable:true}));await p.addScriptTag({content:fs.readFileSync('yanji-edge/pdf-document.js','utf8')});const before=await p.content(),d=await p.evaluate(()=>YanjiPDFDocument.describe());assert.equal(await p.content(),before,'Reading dates must leave the rendered forum unchanged');return d}
+ let d=await read(meta+header+accept);assert.equal(d.accepted,'20261004','Use the formal acceptance decision creation date');assert.equal(d.published,'20261022','Use the main publication date, not old SEO online metadata or last modification');
+ d=await read(meta+header+note('REVIEW_X','Review','01 Nov 2026, 10:00','Accept as is')+note('COMMENT_X','Official Comment','02 Nov 2026, 10:00','Accept')+accept);assert.equal(d.accepted,'20261004','Reviewer recommendations and comments cannot replace the decision');
+ d=await read(meta+header+accept+note('DECISION_B','Decision','30 Oct 2026, 12:30','Reject','Decision'));assert.equal(d.accepted,'','A later rejection must not reuse an earlier acceptance');
+ d=await read(meta+header+note('DECISION_A','Decision','(modified: 13 Oct 2026, 21:00)','Accept'));assert.equal(d.accepted,'','Do not turn the modification date into the acceptance date');
+ d=await read(meta+header);assert.equal(d.accepted,'');assert.equal(d.published,'20261022');
+ d=await read(meta);assert.equal(d.published,'','Do not label the original submission SEO date as publication when the main date is absent');
+ const translated=accept.replace('Recommendation:','Recommendation:<span class="immersive-translate-target-wrapper">建议：</span>').replace('Accept as is','Accept as is<span class="immersive-translate-target-wrapper">原样接受</span>').replace('04 Oct 2026,','04 Oct 2026,<span class="immersive-translate-target-inner">2026年10月4日</span>');d=await read(meta+header+translated);assert.equal(d.accepted,'20261004','Ignore translation wrappers');
+ d=await read(meta+header+note('D_A','Final Decision','04 Oct 2026, 10:00','Reject','Decision')+note('D_B','Decision','04 Oct 2026, 16:18','Accept (Poster)','Decision'));assert.equal(d.accepted,'20261004');
+ const forumHeader=venue=>'<div class="forum-meta"><span class="date item">Published: 22 Oct 2025</span><span class="item"><i></i>'+venue+'</span></div>';
+ const paper='<meta name="citation_title" content="OpenReview proceedings fixture">';
+ d=await read(paper+forumHeader('ICLR 2026 Poster<span class="immersive-translate-target-wrapper">会议海报</span>'));
+ assert.equal(d.itemType,'conferencePaper');
+ assert.equal(d.conferenceCode,'ICLR2026');
+ assert.equal(d.abbreviation,'ICLR');
+ assert.equal(d.conferenceYear,'2026','The accepted conference venue sets the edition independently of the publication date');
+ d=await read(paper+forumHeader('ICLR 2026 Conference Submission'));
+ assert.equal(d.conferenceCode,undefined,'An invitation alone is not proof of an accepted edition');
+ d=await read(paper+'<meta name="citation_conference_title" content="International Conference on Learning Representations">'+forumHeader('Conference submission'));
+ assert.equal(d.conferenceYear,'','Do not turn the OpenReview main date into a conference edition');
+ console.log('PASS OpenReview formal decisions, publication/creation/modification semantics, reviewer exclusion, latest decision and translated DOM');
+ }finally{await browser.close()}})().catch(e=>{console.error(e);process.exitCode=1});

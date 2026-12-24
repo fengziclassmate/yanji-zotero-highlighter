@@ -1,0 +1,4 @@
+PDF.js 6.5.438, Mozilla and individual contributors
+https://github.com/mozilla/pdf.js
+https://registry.npmjs.org/pdfjs-dist/-/pdfjs-dist-6.5.438.tgz
+Apache-2.0: LICENSE in this directory applies only to PDF.js and its bundled assets.
